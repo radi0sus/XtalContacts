@@ -217,7 +217,7 @@
           const a = it.a;
           let c = hexToRgb(a.color || ELCOL[a.el] || '#c0c0c0');
           // Symmetry partners: opaque but faded towards the background (no see-through artefacts)
-          c = mix(c, bg, a.ghost ? Math.max(0.42, fogOf(it.z)) : fogOf(it.z));
+          c = mix(c, bg, a.ghost ? Math.max(o.ghostFade === undefined ? 0.42 : o.ghostFade, fogOf(it.z)) : fogOf(it.z));
           const alpha = 1;
           if (bw === 0) {
             // Wireframe: plain line
@@ -287,7 +287,7 @@
           const rr = this.atomRadius(a) * this.scale * (a.hl ? 1.15 : 1);
           let c = hexToRgb(a.color || ELCOL[a.el] || '#c0c0c0');
           // Symmetry partners: opaque but faded towards the background (no see-through artefacts)
-          c = mix(c, bg, a.ghost ? Math.max(0.42, fogOf(it.z)) : fogOf(it.z));
+          c = mix(c, bg, a.ghost ? Math.max(o.ghostFade === undefined ? 0.42 : o.ghostFade, fogOf(it.z)) : fogOf(it.z));
           const alpha = 1;
           if (rr <= 0.5) {
             if (o.style === 'wire' && !sc.bonds.some(b => b.a === it.i || b.b === it.i)) {
@@ -361,7 +361,8 @@
         const L = sc.legend.map(e => typeof e === 'string' ? { code: '', text: e } : e);
         const pad = 7, lh = 17;
         ctx.font = 'bold 11.5px system-ui, sans-serif';
-        const cw = Math.max(0, ...L.map(e => ctx.measureText(e.code).width)) + (L.some(e => e.code) ? 10 : 0);
+        const sw = L.some(e => e.color) ? 14 : 0;   // colour swatch (colour-by-symmetry scheme)
+        const cw = Math.max(0, ...L.map(e => ctx.measureText(e.code).width)) + (L.some(e => e.code) ? 10 : 0) + sw;
         ctx.font = '12px system-ui, sans-serif';
         const wmax = Math.max(...L.map(e => ctx.measureText(e.text).width)) + cw;
         ctx.fillStyle = rgb(bg, 0.88);
@@ -369,8 +370,9 @@
         ctx.textBaseline = 'middle';
         let y = 8 + 4 + lh / 2;
         for (const e of L) {
+          if (e.color) { ctx.fillStyle = e.color; ctx.beginPath(); ctx.arc(8 + pad + 5, y, 5, 0, Math.PI * 2); ctx.fill(); }
           ctx.font = 'bold 11.5px system-ui, sans-serif'; ctx.fillStyle = this.opts.fg;
-          ctx.fillText(e.code, 8 + pad, y);
+          ctx.fillText(e.code, 8 + pad + sw, y);
           ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = this.opts.fgMuted || this.opts.fg;
           ctx.fillText(e.text, 8 + pad + cw, y);
           y += lh;

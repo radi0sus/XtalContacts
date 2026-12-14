@@ -8,6 +8,11 @@
 
   const COL = { hb: '#1f77d0', dha: '#1f77d0', chpi: '#e07b00', yxpi: '#9b4dca', pipi: '#d6336c', cnt: '#0a9396', cg: '#e0218a' };
 
+  // Palette for the colour schemes (molecule / symmetry copy); distinct in light and dark mode
+  const PAL = ['#4e79a7', '#f28e2b', '#59a14f', '#e15759', '#b07aa1', '#76b7b2', '#edc948', '#9c755f', '#ff9da7', '#86bcb6', '#d37295', '#a0cbe8'];
+  const tint = (hex, t) => { const n = parseInt(hex.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.round(v + (255 - v) * t)); return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); };
+  const symColor = n => PAL[(n - 1) % PAL.length];
+
   const DEFAULT_FILTERS = {
     hb: { inter: true, preset: 'platon', maxDel: -0.12, minAng: 100, useDA: true, maxDA: 0.5, acc: 'da', don: 'all' },
     chpi: { inter: true },
@@ -22,7 +27,7 @@
     files: [], cur: -1, model: null, sel: [], lastId: null, tab: 'hb',
     sort: {},
     filters: clone(DEFAULT_FILTERS),
-    opts: { style: 'ballstick', labels: 'interaction', disorder: 'both', H: true, allCg: false, cell: false, fog: true, autoFit: true },
+    opts: { style: 'ballstick', labels: 'interaction', colors: 'element', carbonOnly: false, disorder: 'both', H: true, allCg: false, cell: false, fog: true, autoFit: true },
     hiddenRes: new Set(),
     codes: new Map()          // symmetry operation ('2676') -> code number (1 = I) as shown in the viewer
   };
@@ -305,7 +310,9 @@
   function symCell(aru) {
     if (!aru || P.isIdentity(aru)) return '<span class="sym">x, y, z</span>';
     const code = codeOf(aru);
-    return (code ? `<span class="code" title="Symmetry code in the viewer">${code}</span>` : '') +
+    const n = state.codes.get(opOf(aru));
+    const st = code && state.opts.colors === 'symmetry' ? ` style="background:${symColor(n)};color:#fff"` : '';
+    return (code ? `<span class="code"${st} title="Symmetry code in the viewer">${code}</span>` : '') +
       `<span title="ARU ${esc(aru)}">${esc(prettySym(P.aruText(state.model, aru)))}</span> <span class="sym">[${opOf(aru)}]</span>`;
   }
   function cgCell(n) {
@@ -737,6 +744,7 @@
     const m = state.model; if (!m) return;
     const o = state.opts;
     viewer.opts.style = o.style; viewer.opts.fog = o.fog;
+    viewer.opts.ghostFade = o.colors === 'element' ? 0.42 : 0.15;   // coloured copies stay recognisable
     const G = { inst: [], dashes: [], rings: [], markers: [], hl: new Map(), focus: [], ops: new Map() };
     state.sel.forEach(id => geometry(id, G));
     state.codes = G.ops;
@@ -757,10 +765,15 @@
     }
 
     const atoms = [], bonds = [];
+    let instNo = 0;   // 'each molecule' scheme: the molecules of the asymmetric unit first, then the symmetry copies
     for (const i of inst.values()) {
       const I = instance(i.res, i.op); if (!I) continue;
       const map = new Map();
       const sup = codeFor(i.op, G);
+      // colour scheme: one colour per molecule of the asymmetric unit, or per symmetry copy
+      const mc = o.colors === 'molecule' ? PAL[(instNo++) % PAL.length]
+        : o.colors === 'symmetry' && i.op !== '1555' ? symColor(G.ops.get(i.op)) : null;
+      const colorOf = el => !mc ? null : el === 'H' ? (o.carbonOnly ? null : tint(mc, 0.55)) : (o.carbonOnly && el !== 'C') ? null : mc;
       I.atoms.forEach(({ src, p }) => {
         const hlc = G.hl.get(src.label + '|' + i.op);
         if (!o.H && src.el === 'H' && !hlc) return;
@@ -770,7 +783,7 @@
         const showLabel = hlc ? (o.labels !== 'none' && !crowded) : o.labels === 'all' ? true : o.labels === 'hetero' ? (src.el !== 'C' && src.el !== 'H') : false;
         map.set(src.index, atoms.length);
         atoms.push({
-          p, el: src.el, label: src.label, labelText: src.label, labelSup: sup, cov: el.cov, vdw: el.vdw,
+          p, el: src.el, color: colorOf(src.el), label: src.label, labelText: src.label, labelSup: sup, cov: el.cov, vdw: el.vdw,
           ghost: i.ghost, hl: hlc || null, showLabel, src, op: i.op, res: i.res
         });
       });
@@ -788,7 +801,7 @@
       E.forEach(([a, b], k) => lines.push({ p1: C[a], p2: C[b], color: k < 3 ? axc[k] : viewer.opts.fgMuted, width: k < 3 ? 2 : 1 }));
     }
 
-    const legend = [...G.ops.entries()].map(([op, n]) => ({ code: roman(n), text: prettySym(P.aruText(m, op)) + '   [' + op + ']' }));
+    const legend = [...G.ops.entries()].map(([op, n]) => ({ code: roman(n), text: prettySym(P.aruText(m, op)) + '   [' + op + ']', color: o.colors === 'symmetry' ? symColor(n) : null }));
     viewer.setScene({ atoms, bonds, dashes: G.dashes, rings: G.rings, markers: G.markers, lines, legend });
 
     if (fitAll) viewer.fit(atoms.filter(a => !a.ghost).map(a => a.p), false);
@@ -800,6 +813,7 @@
     const o = state.opts;
     $$('#segStyle [data-style]').forEach(b => b.classList.toggle('on', b.dataset.style === o.style));
     $('#optLabels').value = o.labels; $('#optDisorder').value = o.disorder;
+    $('#optColors').value = o.colors; $('#optCarbon').checked = o.carbonOnly; $('#optCarbon').disabled = o.colors === 'element';
     $('#optH').checked = o.H; $('#optCg').checked = o.allCg; $('#optCell').checked = o.cell;
     $('#optFog').checked = o.fog; $('#optAutoFit').checked = o.autoFit;
   }
@@ -812,6 +826,8 @@
     rebuild();
   });
   bindOpt('#optLabels', 'labels');
+  $('#optColors').addEventListener('change', e => { state.opts.colors = e.target.value; syncToolbar(); rebuild(); renderTable(); });
+  $('#optCarbon').addEventListener('change', e => { state.opts.carbonOnly = e.target.checked; rebuild(); });
   bindOpt('#optDisorder', 'disorder');
   bindOpt('#optH', 'H');
   bindOpt('#optCg', 'allCg');

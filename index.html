@@ -52,9 +52,14 @@
         </div>
         <select id="optLabels" class="sel" title="Labels">
           <option value="interaction">Labels: involved</option>
-          <option value="hetero">Labels: heteroatoms</option>
+          <option value="hetero">Labels: hetero</option>
           <option value="all">Labels: all</option>
           <option value="none">Labels: none</option>
+        </select>
+        <select id="optColors" class="sel" title="Colour scheme">
+          <option value="element">Color: element</option>
+          <option value="molecule">Color: each molecule</option>
+          <option value="symmetry">Color: sym. copy</option>
         </select>
         <span class="sep"></span>
         <label class="sw" title="Show hydrogen atoms"><input type="checkbox" id="optH" checked><i></i>H</label>
@@ -68,22 +73,22 @@
                 <option value="major">major part (&gt;)</option>
                 <option value="minor">minor part (&lt;)</option>
               </select></div>
+            <label class="sw" title="With a colour scheme: colour only the carbon atoms, keep element colours for heteroatoms"><input type="checkbox" id="optCarbon"><i></i>Colour carbon atoms only</label>
             <label class="sw"><input type="checkbox" id="optCell"><i></i>Unit cell</label>
             <label class="sw"><input type="checkbox" id="optFog" checked><i></i>Depth cueing</label>
             <label class="sw"><input type="checkbox" id="optAutoFit" checked><i></i>Zoom to the selected interaction</label>
           </div>
         </div>
-        <span class="grow"></span>
-        <div class="seg compact" role="group" aria-label="View">
+      </div>
+      <div class="canvas-box">
+        <canvas id="cv"></canvas>
+        <div class="seg compact view-ctl" role="group" aria-label="View">
           <button data-view="a" title="View along a">a</button>
           <button data-view="b" title="View along b">b</button>
           <button data-view="c" title="View along c*">c*</button>
           <button id="btnFit" title="Fit everything into view"><svg class="ic"><use href="#i-fit"/></svg></button>
           <button id="btnPng" title="Save image"><svg class="ic"><use href="#i-camera"/></svg></button>
         </div>
-      </div>
-      <div class="canvas-box">
-        <canvas id="cv"></canvas>
         <div id="tooltip" class="tooltip" hidden></div>
         <div id="busy" class="busy" hidden><span class="spinner"></span><span>Calculating…</span></div>
         <div id="dropHint" class="drop-hint">

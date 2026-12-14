@@ -173,7 +173,7 @@ select option { background: var(--surface); color: var(--text); }
 }
 .viewer-wrap { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .toolbar {
-  display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center;
+  display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center;
   padding: 6px 10px; background: var(--surface); border-bottom: 1px solid var(--border);
 }
 .toolbar .sep { width: 1px; height: 20px; background: var(--border); }
@@ -299,3 +299,9 @@ td .lt { color: var(--danger); font-weight: 600; }
 }
 .pop-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 #btnMore[aria-expanded="true"] { background: var(--surface-3); }
+
+.toolbar .seg button { padding: 0 8px; }
+.toolbar .seg.compact button { padding: 0 7px; }
+.toolbar .sel { padding-right: 26px; background-position: right 9px center; }
+.view-ctl { position: absolute; top: 8px; right: 8px; z-index: 4; box-shadow: var(--shadow); background: color-mix(in srgb, var(--surface-3) 88%, transparent); }
+.drop-hint { z-index: 5; }
