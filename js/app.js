@@ -605,7 +605,7 @@
   $('#tableWrap').addEventListener('change', e => {
     const r = e.target.dataset.res; if (!r) return;
     if (e.target.checked) state.hiddenRes.delete(+r); else state.hiddenRes.add(+r);
-    rebuild(true);
+    rebuild('keep');
   });
 
   /* ================= Detail box ================= */
@@ -804,6 +804,7 @@
     const legend = [...G.ops.entries()].map(([op, n]) => ({ code: roman(n), text: prettySym(P.aruText(m, op)) + '   [' + op + ']', color: o.colors === 'symmetry' ? symColor(n) : null }));
     viewer.setScene({ atoms, bonds, dashes: G.dashes, rings: G.rings, markers: G.markers, lines, legend });
 
+    if (fitAll === 'keep') return;   // display options only: keep zoom, centre and orientation
     if (fitAll) viewer.fit(atoms.filter(a => !a.ghost).map(a => a.p), false);
     else if (state.sel.length && o.autoFit && G.focus.length) viewer.fit(G.focus.filter(Boolean), true, 6);
   }
@@ -819,15 +820,15 @@
   }
   $('#segStyle').addEventListener('click', e => {
     const b = e.target.closest('[data-style]'); if (!b) return;
-    state.opts.style = b.dataset.style; syncToolbar(); rebuild();
+    state.opts.style = b.dataset.style; syncToolbar(); rebuild('keep');
   });
   const bindOpt = (sel, key) => $(sel).addEventListener('change', e => {
     state.opts[key] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
-    rebuild();
+    rebuild('keep');
   });
   bindOpt('#optLabels', 'labels');
-  $('#optColors').addEventListener('change', e => { state.opts.colors = e.target.value; syncToolbar(); rebuild(); renderTable(); });
-  $('#optCarbon').addEventListener('change', e => { state.opts.carbonOnly = e.target.checked; rebuild(); });
+  $('#optColors').addEventListener('change', e => { state.opts.colors = e.target.value; syncToolbar(); rebuild('keep'); renderTable(); });
+  $('#optCarbon').addEventListener('change', e => { state.opts.carbonOnly = e.target.checked; rebuild('keep'); });
   bindOpt('#optDisorder', 'disorder');
   bindOpt('#optH', 'H');
   bindOpt('#optCg', 'allCg');
