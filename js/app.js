@@ -741,7 +741,7 @@
         if (o.disorder === 'major' && src.dis === '<' && !hlc) return;
         if (o.disorder === 'minor' && src.dis === '>' && !hlc) return;
         const el = m.elements[src.el] || {};
-        const showLabel = hlc ? (o.labels !== 'none' && !crowded) : o.labels === 'all' ? true : o.labels === 'hetero' ? (src.el !== 'C' && src.el !== 'H') && !i.ghost : false;
+        const showLabel = hlc ? (o.labels !== 'none' && !crowded) : o.labels === 'all' ? true : o.labels === 'hetero' ? (src.el !== 'C' && src.el !== 'H') : false;
         map.set(src.index, atoms.length);
         atoms.push({
           p, el: src.el, label: src.label, labelText: src.label, labelSup: sup, cov: el.cov, vdw: el.vdw,
