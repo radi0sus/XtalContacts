@@ -1,0 +1,8 @@
+.DS_Store
+Backup
+backup
+*.zip
+*.cif
+*.lis
+examples
+tests

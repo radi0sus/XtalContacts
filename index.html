@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>XtalContacts</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3 28 10v12L16 29 4 22V10z' fill='%232563c9'/%3E%3Ccircle cx='16' cy='16' r='4' fill='white'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- inline icon sprite -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-open" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-export" viewBox="0 0 24 24"><path d="M12 15V3m0 0 4 4m-4-4L8 7M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm2 0v6h8V3M7 21v-7h10v7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+    <symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
+    <symbol id="i-table" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 10h18M3 15h18M9 5v14" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></symbol>
+    <symbol id="i-load" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-clear" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  </svg>
+
+  <header class="topbar">
+    <div class="brand" title="XtalContacts – intermolecular interactions in crystal structures">
+      <svg viewBox="0 0 32 32" class="logo"><path d="M16 3 28 10v12L16 29 4 22V10z" fill="var(--accent)"/><path d="M16 3v26M4 10l24 12M28 10 4 22" stroke="var(--accent-ink)" stroke-width="1" opacity=".35"/><circle cx="16" cy="16" r="4.2" fill="var(--accent-ink)"/></svg>
+      <span>Xtal<b>Contacts</b></span>
+    </div>
+    <label class="btn primary" title="Open CIF, PLATON .lis or a saved session (.xtal.json)">
+      <svg class="ic"><use href="#i-open"/></svg><span>Open</span>
+      <input type="file" id="fileInput" accept=".cif,.CIF,.lis,.LIS,.txt,.json" multiple hidden>
+    </label>
+    <nav id="fileChips" class="chips" aria-label="Loaded files"></nav>
+    <span class="grow"></span>
+    <button class="btn ghost icon" id="btnTheme" title="Theme: follow system"><svg class="ic"><use href="#i-theme"/></svg></button>
+    <button class="btn ghost" id="btnSession" title="Save session (data, selection, filters and view) as .xtal.json" disabled><svg class="ic"><use href="#i-save"/></svg><span>Save session</span></button>
+    <button class="btn" id="btnExport" title="Export tables, CIF loop or image" disabled><svg class="ic"><use href="#i-export"/></svg><span>Export</span></button>
+  </header>
+  <div id="crystalInfo" class="infobar" hidden></div>
+
+  <main class="layout">
+    <section class="viewer-wrap">
+      <div class="toolbar">
+        <div class="seg" id="segStyle" role="group" aria-label="Display style">
+          <button data-style="ballstick" class="on" title="Ball and stick">Ball</button>
+          <button data-style="stick" title="Sticks">Stick</button>
+          <button data-style="wire" title="Wireframe">Wire</button>
+          <button data-style="spacefill" title="Spacefill (vdW radii)">Space</button>
+        </div>
+        <select id="optLabels" class="sel" title="Labels">
+          <option value="interaction">Labels: involved</option>
+          <option value="hetero">Labels: heteroatoms</option>
+          <option value="all">Labels: all</option>
+          <option value="none">Labels: none</option>
+        </select>
+        <span class="sep"></span>
+        <label class="sw" title="Show hydrogen atoms"><input type="checkbox" id="optH" checked><i></i>H</label>
+        <label class="sw" title="Show all ring centroids"><input type="checkbox" id="optCg"><i></i>Cg</label>
+        <div class="pop-wrap">
+          <button class="btn sm ghost" id="btnMore" aria-haspopup="true" aria-expanded="false" title="More display settings"><svg class="ic"><use href="#i-gear"/></svg>More</button>
+          <div class="popover" id="morePop" hidden>
+            <div class="pop-row"><span>Disorder</span>
+              <select id="optDisorder">
+                <option value="both">both parts</option>
+                <option value="major">major part (&gt;)</option>
+                <option value="minor">minor part (&lt;)</option>
+              </select></div>
+            <label class="sw"><input type="checkbox" id="optCell"><i></i>Unit cell</label>
+            <label class="sw"><input type="checkbox" id="optFog" checked><i></i>Depth cueing</label>
+            <label class="sw"><input type="checkbox" id="optAutoFit" checked><i></i>Zoom to the selected interaction</label>
+          </div>
+        </div>
+        <span class="grow"></span>
+        <div class="seg compact" role="group" aria-label="View">
+          <button data-view="a" title="View along a">a</button>
+          <button data-view="b" title="View along b">b</button>
+          <button data-view="c" title="View along c*">c*</button>
+          <button id="btnFit" title="Fit everything into view"><svg class="ic"><use href="#i-fit"/></svg></button>
+          <button id="btnPng" title="Save image"><svg class="ic"><use href="#i-camera"/></svg></button>
+        </div>
+      </div>
+      <div class="canvas-box">
+        <canvas id="cv"></canvas>
+        <div id="tooltip" class="tooltip" hidden></div>
+        <div id="busy" class="busy" hidden><span class="spinner"></span><span>Calculating…</span></div>
+        <div id="dropHint" class="drop-hint">
+          <div>
+            <svg viewBox="0 0 32 32" class="logo big"><path d="M16 3 28 10v12L16 29 4 22V10z" fill="var(--accent)"/><circle cx="16" cy="16" r="4.2" fill="var(--accent-ink)"/></svg>
+            <h2>Drop a CIF or PLATON listing here</h2>
+            <p>or use <b>Open</b>. Several files at once are fine.</p>
+            <ul class="muted">
+              <li><b>CIF</b> – rings, Cg, π···π, X–H···π, Y–X···π, short contacts and D–H···A are computed in the browser with PLATON's criteria (CALC ALL).</li>
+              <li><b>.lis</b> – the tables of an existing PLATON listing are read as they are.</li>
+              <li><b>.xtal.json</b> – a saved session.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="hint">Drag rotate · Shift/right-drag pan · Ctrl-drag roll · Wheel zoom · Double-click center · ↑↓ rows · Esc clear</div>
+    </section>
+
+    <div class="gutter" id="gutter" title="Drag to resize · double-click to reset"></div>
+
+    <section class="panel">
+      <nav class="tabs" id="tabs"></nav>
+      <div class="filters" id="filters"></div>
+      <div class="table-actions">
+        <span id="rowCount" class="muted"></span>
+        <span class="grow"></span>
+        <button class="btn sm ghost" id="btnShowAll" title="Show all filtered rows in the model"><svg class="ic"><use href="#i-eye"/></svg>Show all</button>
+        <button class="btn sm ghost" id="btnClear" title="Clear selection (Esc)"><svg class="ic"><use href="#i-clear"/></svg>Clear</button>
+        <button class="btn sm" id="btnTable" title="Paper table from the selected (or all filtered) rows"><svg class="ic"><use href="#i-table"/></svg>Table…</button>
+      </div>
+      <div class="table-wrap" id="tableWrap"></div>
+      <div class="detail" id="detail"><span class="muted">Click a row to show the interaction in the model. Ctrl/⌘-click selects several.</span></div>
+    </section>
+  </main>
+
+  <dialog id="exportDlg" class="dlg">
+    <form method="dialog" class="dlg-head">
+      <h3>Export</h3>
+      <div class="seg" id="expKind" role="tablist">
+        <button type="button" data-kind="table" class="on">Paper table</button>
+        <button type="button" data-kind="cif">CIF loop</button>
+        <button type="button" data-kind="image">Image</button>
+        <button type="button" data-kind="csv">CSV</button>
+      </div>
+      <button class="btn icon ghost" value="close" title="Close"><svg class="ic"><use href="#i-x"/></svg></button>
+    </form>
+    <div class="dlg-body">
+      <aside class="dlg-opts" id="expOpts"></aside>
+      <div class="dlg-preview" id="expPreview"></div>
+    </div>
+    <div class="dlg-foot" id="expActions"></div>
+  </dialog>
+
+  <script src="js/parser.js"></script>
+  <script src="js/cif.js"></script>
+  <script src="js/inter.js"></script>
+  <script src="js/viewer.js"></script>
+  <script src="js/app.js"></script>
+  <script src="js/export.js"></script>
+</body>
+</html>
