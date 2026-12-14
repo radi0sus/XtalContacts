@@ -183,15 +183,38 @@
       c.hh = c.elI === 'H' && c.elJ === 'H';
       c.key = [c.I, c.J].sort().join('|') + '|' + c.d.toFixed(3);
     });
+    const same = (aru, resI) => {
+      const a = P.parseARU(aru);
+      if (!a) return true;                      // no symmetry code: same molecule
+      const resJ = a.res || resI;
+      return resJ === resI && (P.isIdentity(aru) || selfImage(m, resI, a.op));
+    };
     m.pipi.forEach(p => {
-      const a = P.parseARU(p.aru);
-      p.inter = !(P.isIdentity(p.aru) && a && a.res === p.resI);
+      p.inter = !same(p.aru, p.resI);
       p.key = [p.cgI, p.cgJ].sort((x, y) => x - y).join('|') + '|' + p.cgcg.toFixed(2);
     });
-    m.chpi.forEach(p => { const a = P.parseARU(p.aru); p.inter = !(P.isIdentity(p.aru) && a && a.res === p.resI); });
-    m.yxpi.forEach(p => { const a = P.parseARU(p.aru); p.inter = !(P.isIdentity(p.aru) && a && a.res === p.resI); });
+    m.chpi.forEach(p => { p.inter = !same(p.aru, p.resI); });
+    m.yxpi.forEach(p => { p.inter = !same(p.aru, p.resI); });
     m.hbonds.forEach(h => { h.inter = !/intra/i.test(h.typ); });
     m.rings = m.planes.filter(p => p.kind === 'Ring');
+  }
+  /* Does symmetry operation op map residue res onto itself (molecule on a special position,
+     e.g. a 2-fold axis)? Then an interaction to that image is intramolecular. */
+  function selfImage(m, res, op) {
+    m._self = m._self || {};
+    const key = res + '|' + op;
+    if (key in m._self) return m._self[key];
+    const r = m.residues[res], a = P.parseARU(op);
+    let ok = !!(r && a && r.atoms.length);
+    if (ok) {
+      const pts = r.atoms.map(at => at.xyz);
+      for (const at of r.atoms) {
+        if (at.dis) continue;                    // disordered parts need not map onto themselves
+        const q = P.mulMV(m.M, P.applyARU(m, at.frac, a));
+        if (!pts.some(p => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) < 0.25)) { ok = false; break; }
+      }
+    }
+    return (m._self[key] = ok);
   }
   function contactClass(m, a, b) {
     if (!a || !b) return '';
@@ -308,6 +331,7 @@
       { k: 'inPlaton', t: 'PLATON', h: r => inPlaton(r) ? '<span class="badge" title="Listed in PLATON\'s H-bond table">✓</span>' : '', csv: r => inPlaton(r) ? 'yes' : '' }
     ],
     chpi: [
+      { k: 'inter', t: 'Type', h: r => r.inter ? '' : '<span class="badge" title="Same molecule (the symmetry operation maps the molecule onto itself)">Intra</span>', csv: r => r.inter ? '' : 'Intra' },
       { k: 'X', t: 'X–H', h: r => esc(r.X + '–' + r.H), csv: r => r.X + '-' + r.H },
       { k: 'cgJ', t: 'Cg', num: 1, h: r => cgCell(r.cgJ), csv: r => 'Cg' + r.cgJ },
       { k: 'aru', t: 'Symmetry (Cg)', h: r => symCell(r.aru), csv: r => symText(r.aru) },
@@ -319,6 +343,7 @@
       { k: 'xhpi', t: 'X–H,π', num: 1, h: r => f(r.xhpi, 0) }
     ],
     yxpi: [
+      { k: 'inter', t: 'Type', h: r => r.inter ? '' : '<span class="badge" title="Same molecule (the symmetry operation maps the molecule onto itself)">Intra</span>', csv: r => r.inter ? '' : 'Intra' },
       { k: 'Y', t: 'Y–X', h: r => esc(r.Y + '–' + r.X), csv: r => r.Y + '-' + r.X },
       { k: 'cgJ', t: 'Cg', num: 1, h: r => cgCell(r.cgJ), csv: r => 'Cg' + r.cgJ },
       { k: 'aru', t: 'Symmetry (Cg)', h: r => symCell(r.aru), csv: r => symText(r.aru) },
@@ -330,6 +355,7 @@
       { k: 'yxpi', t: 'Y–X,π', num: 1, h: r => f(r.yxpi, 2) }
     ],
     pipi: [
+      { k: 'inter', t: 'Type', h: r => r.inter ? '' : '<span class="badge" title="Same molecule (the symmetry operation maps the molecule onto itself)">Intra</span>', csv: r => r.inter ? '' : 'Intra' },
       { k: 'cgI', t: 'Cg(I)', num: 1, h: r => cgCell(r.cgI), csv: r => 'Cg' + r.cgI },
       { k: 'cgJ', t: 'Cg(J)', num: 1, h: r => cgCell(r.cgJ), csv: r => 'Cg' + r.cgJ },
       { k: 'aru', t: 'Symmetry (J)', h: r => symCell(r.aru), csv: r => symText(r.aru) },
