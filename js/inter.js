@@ -304,6 +304,7 @@
     const model = {
       source: 'cif', fileName: fileName || '', name: blk.name,
       spaceGroup: (g('_space_group_name_h-m_alt', '_symmetry_space_group_name_h-m') || '').replace(/\s+/g, ''),
+      spaceGroupHM: (g('_space_group_name_h-m_alt', '_symmetry_space_group_name_h-m') || '').trim(),   // with spaces, for display
       R: g('_refine_ls_r_factor_gt', '_refine_ls_r_factor_obs') || '',
       temp: (g('_diffrn_ambient_temperature', '_cell_measurement_temperature') || '').replace(/\(.*\)/, '') + 'K',
       cell: null, M: null, symops: [], elements: {}, types: [], atoms: [], atomByLabel: {}, residues: {},

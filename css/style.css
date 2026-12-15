@@ -305,3 +305,68 @@ td .lt { color: var(--danger); font-weight: 600; }
 .toolbar .sel { padding-right: 26px; background-position: right 9px center; }
 .view-ctl { position: absolute; top: 8px; right: 8px; z-index: 4; box-shadow: var(--shadow); background: color-mix(in srgb, var(--surface-3) 88%, transparent); }
 .drop-hint { z-index: 5; }
+
+/* ---------- Atom style panel (floats over the model, right side) ---------- */
+#btnLook.on { background: var(--surface-3); }
+.look-panel {
+  position: absolute; top: 46px; right: 8px; z-index: 6;
+  width: min(340px, calc(100% - 16px)); max-height: calc(100% - 54px);
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow-lg);
+}
+.look-panel[hidden] { display: none; }
+.lp-head { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-bottom: 1px solid var(--border); }
+.lp-head .btn.icon { width: 26px; height: 26px; }
+.lp-body { overflow-y: auto; padding: 4px 12px 10px; }
+.lp-body section { padding: 8px 0; }
+.lp-body section + section { border-top: 1px solid var(--border); }
+.lp-body h5 { margin: 0 0 6px; font-size: 12px; font-weight: 650; display: flex; gap: 8px; align-items: baseline; }
+.lp-body h5 .muted { font-weight: 400; }
+.lp-note { margin: 6px 0 0; font-size: 11.5px; }
+.lp-el { display: flex; align-items: center; gap: 7px; height: 30px; }
+.lp-sym { width: 46px; flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lp-sym small { font-weight: 400; color: var(--muted); margin-left: 4px; font-size: 10.5px; }
+.lp-el input[type=range], .lp-row input[type=range] { flex: 1; min-width: 60px; }
+.lp-el input[type=number], .lp-row input[type=number] { width: 58px; height: 24px; padding: 2px 5px; }
+.lp-eff { width: 42px; flex: none; font-size: 11px; color: var(--accent); font-variant-numeric: tabular-nums; }
+.lp-reset {
+  flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 5px; background: transparent;
+  color: var(--muted); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; visibility: hidden;
+}
+.lp-reset .ic { width: 14px; height: 14px; }
+.lp-el.mod .lp-reset { visibility: visible; }
+.lp-el.mod .lp-sym { color: var(--accent); }
+.lp-reset:hover { background: var(--surface-3); color: var(--text); }
+.lp-row { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+.lp-lab { width: 82px; flex: none; }
+.lp-val { width: 44px; flex: none; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+.lp-unit { color: var(--muted); margin-left: -4px; }
+.lp-row select { flex: 1; min-width: 0; height: 26px; }
+.lp-files { flex-wrap: wrap; }
+.btn.danger { color: var(--danger); }
+.look-panel input[type=color] {
+  flex: none; width: 26px; height: 22px; padding: 0; border: 1px solid var(--border-strong); border-radius: 5px;
+  background: none; cursor: pointer;
+}
+.look-panel input[type=color]::-webkit-color-swatch-wrapper { padding: 2px; }
+.look-panel input[type=color]::-webkit-color-swatch { border: 0; border-radius: 3px; }
+.look-panel input[type=color]::-moz-color-swatch { border: 0; border-radius: 3px; }
+.look-panel input[type=color]:disabled { opacity: .35; cursor: default; }
+.look-panel input[type=range] { accent-color: var(--accent); height: 18px; }
+.look-panel .seg button { height: 22px; padding: 0 8px; font-size: 12px; }
+.infobar .sg { white-space: nowrap; }
+.infobar .sg sub { font-size: .75em; line-height: 0; vertical-align: -0.25em; }
+
+/* Export: report (all tables) */
+.dlg-opts .rep-list { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
+.rep-tab { display: grid !important; grid-template-columns: 28px 1fr auto auto; gap: 8px; align-items: center; }
+.rep-tab .muted { font-size: 12px; }
+.rep-tab.off { opacity: .5; cursor: default; }
+.rep-tab .tno { font-size: 11px; padding: 0 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); }
+.dlg-opts h5 .muted { font-weight: 400; }
+.paper.report section { margin-bottom: 22px; }
+.paper table.head { margin: 0 0 18px; }
+.paper table.head td { border: 0; padding: 0 14px 2px 0; text-align: left; white-space: normal; }
+.paper table.head td:first-child { font-weight: 600; white-space: nowrap; }
+.paper table.head tr:last-child td { border-bottom: 0; }
+.paper .fig-ph { margin: -10px 0 22px; font: italic 12px system-ui, sans-serif; color: #777; }

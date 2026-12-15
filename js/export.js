@@ -12,6 +12,8 @@
   const ex = Object.assign({
     kind: 'table', scope: 'auto', tab: null, strip: false, minus: '–', mdSup: 'html', preview: 'paper',
     captions: {}, numbering: 'table', includeImg: false,
+    // report (all tables): which tables, header block, figures (print / PDF)
+    reportTabs: { hb: true, chpi: true, yxpi: true, pipi: true, cnt: false, cg: false }, reportHead: true, figView: false, figTables: false,
     csvSep: ';', imgScale: 2, transparent: false, legend: true
   }, load());
   function load() { try { return JSON.parse(localStorage.getItem(LSK)) || {}; } catch (e) { return {}; } }
@@ -25,16 +27,89 @@
     cnt: 'Short intermolecular contacts (Å)',
     cg: 'Ring centroids (fractional coordinates)'
   };
+  const FIG_NAMES = { hb: 'hydrogen bonds', chpi: 'X–H···π interactions', yxpi: 'Y–X···π interactions', pipi: 'π···π interactions', cnt: 'short contacts', cg: 'ring centroids' };
   const tabName = id => (A.TABS.find(t => t.id === id) || {}).name || id;
   const defaultCaption = tab => 'Table 1. ' + TAB_TITLES[tab] + ' for ' + A.baseName() + '.';
 
   /* ---------- rows to export ---------- */
-  function exportRows() {
-    const st = A.state, tab = ex.tab;
+  const isReport = () => ex.kind === 'table' && ex.tab === 'report';
+  function rowsOf(tab, scope) {
+    const st = A.state;
     const all = A.filtered(tab);
     const selIn = all.filter(r => st.sel.indexOf(r.id) >= 0);
-    const useSel = ex.scope === 'sel' || (ex.scope === 'auto' && selIn.length > 0);
+    const useSel = scope === 'sel' || (scope === 'auto' && selIn.length > 0);
     return { rows: useSel ? selIn : all, useSel, nSel: selIn.length, nAll: all.length };
+  }
+  function exportRows() { return rowsOf(ex.tab, ex.scope); }
+
+  /* ---------- report: all chosen tables, rows per table by "Auto" ---------- */
+  const REPORT_TABS = () => A.TABS.filter(t => t.id !== 'struct').map(t => t.id);
+  function reportData() {
+    const parts = [];
+    REPORT_TABS().forEach(tab => {
+      if (!ex.reportTabs[tab]) return;
+      const R = rowsOf(tab, 'auto');
+      if (!R.rows.length) return;
+      const d = paperData(tab, R.rows);   // symmetry codes and their footnote per table
+      d.caption = d.caption.replace(/^Table\s+[^\s.]+\./, 'Table ' + (parts.length + 1) + '.');
+      parts.push({ tab, d, rows: R.rows, useSel: R.useSel });
+    });
+    return { head: ex.reportHead ? headInfo() : null, parts };
+  }
+
+  /* Header block: compound, formula, space group (ITA style), cell, T, R, source */
+  function headInfo() {
+    const m = A.state.model, c = m.cell || {};
+    const sg = m.spaceGroupHM || m.spaceGroup || '';
+    const rows = [];
+    rows.push(['Compound', { t: m.name || A.baseName() }]);
+    if (m.formula) rows.push(['Formula', { t: m.formula }]);
+    if (sg) rows.push(['Space group', { sg }]);
+    if (c.a) {
+      rows.push(['Cell', { t: `a = ${c.a_s}, b = ${c.b_s}, c = ${c.c_s} Å` }]);
+      rows.push(['', { t: `α = ${c.alpha_s}, β = ${c.beta_s}, γ = ${c.gamma_s}°` }]);
+    }
+    if (m.temp && m.temp !== 'K') rows.push(['T', { t: m.temp.replace(/K$/, ' K') }]);
+    if (m.R) rows.push(['R', { t: m.R }]);
+    rows.push(['Source', { t: A.currentFile().name + (m.source === 'cif' ? ' – interactions computed with PLATON\'s criteria' : ' – values from the PLATON listing') }]);
+    return rows;
+  }
+  // Space group as Markdown / plain text (Unicode subscripts and combining overbar)
+  const SUBS = { 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅' };
+  function sgText(sg, md) {
+    return P.sgHTML(sg)
+      .replace(/<span[^>]*>(\d)<\/span>/g, '$1\u0305')
+      .replace(/<sub>(\d)<\/sub>/g, (_, d) => md && ex.mdSup === 'pandoc' ? '~' + d + '~' : md ? '<sub>' + d + '</sub>' : SUBS[d] || d)
+      .replace(/<i>(.*?)<\/i>/g, md ? '*$1*' : '$1');
+  }
+  function headHTML(H, inline) {
+    const font = inline ? 'font-family:\'Times New Roman\',Times,serif;font-size:10pt;color:#000;' : '';
+    const td = (t, k) => `<td${inline ? ` style="${font}padding:0 10pt 1pt 0;vertical-align:top${k ? '' : ';font-weight:bold'}"` : ''}>${t}</td>`;
+    return `<table class="head"${inline ? ' style="border-collapse:collapse;margin:0 0 14pt"' : ''}>` + H.map(([k, v]) =>
+      '<tr>' + td(esc(k), 0) + td(v.sg ? P.sgHTML(v.sg) : esc(v.t), 1) + '</tr>').join('') + '</table>';
+  }
+  const headMD = H => H.map(([k, v]) => (k ? `**${k}:** ` : '') + (v.sg ? sgText(v.sg, true) : v.t.replace(/\|/g, '\\|'))).join('  \n') + '\n\n';
+  const headPlain = H => H.map(([k, v]) => (k ? k + ': ' : '') + (v.sg ? sgText(v.sg, false) : v.t)).join('\n');
+
+  /* Figure of one table: its exported rows shown in the model, in the current orientation.
+     The selection and the view are restored afterwards. */
+  function tableFigure(rows) {
+    const st = A.state, v = A.viewer;
+    const keep = { sel: st.sel.slice(), lastId: st.lastId, R: v.R, center: v.center.slice(), scale: v.scale, pan: v.pan.slice() };
+    try {
+      st.sel = rows.map(r => r.id);
+      A.rebuild('keep');
+      const sc = v.scene;
+      const pts = sc.atoms.filter(a => a.hl).map(a => a.p).concat(sc.markers.map(m => m.p));
+      v.fit(pts.length ? pts : sc.atoms.map(a => a.p), false, 6);
+      return v.renderImage({ scale: 3, transparent: false, legend: true }).toDataURL('image/png');
+    } finally {
+      st.sel = keep.sel; st.lastId = keep.lastId;
+      A.rebuild('keep');
+      cancelAnimationFrame(v._anim);
+      v.R = keep.R; v.center = keep.center; v.scale = keep.scale; v.pan = keep.pan;
+      v.draw();
+    }
   }
 
   /* ---------- paper table model ---------- */
@@ -194,16 +269,51 @@
     renderOpts(); renderPreview();
   }
   function rowScopeHTML() {
-    const R = exportRows();
+    if (ex.tab === 'report' && ex.kind !== 'table') ex.tab = 'hb';
     const tabs = A.TABS.filter(t => t.id !== 'struct' && (ex.kind !== 'cif' || t.id === 'hb' || t.id === 'cnt'));
+    const opts = tabs.map(t => [t.id, t.name]).concat(ex.kind === 'table' ? [['report', 'Report (all tables)']] : []);
+    if (isReport()) return reportScopeHTML(opts);
+    const R = exportRows();
     return `<div class="row"><h5>Data</h5></div>
-      <div class="row"><label class="muted">Table</label>${sel('tab', tabs.map(t => [t.id, t.name]), ex.tab)}</div>
+      <div class="row"><label class="muted">Table</label>${sel('tab', opts, ex.tab)}</div>
       <div class="row"><label class="muted">Rows</label>${seg('scope', [['auto', 'Auto'], ['sel', `Selected (${R.nSel})`], ['all', `Filtered (${R.nAll})`]], ex.scope)}
       <div class="note">${R.rows.length} row${R.rows.length === 1 ? '' : 's'} – ${R.useSel ? 'the selected rows' : 'all rows that pass the current filters'}, in table order.</div></div>`;
   }
+  function reportScopeHTML(opts) {
+    let n = 0;
+    const list = REPORT_TABS().map(tab => {
+      const R = rowsOf(tab, 'auto');
+      const on = !!ex.reportTabs[tab] && R.rows.length > 0;
+      if (on) n++;
+      const what = !R.nAll ? 'no rows' : R.useSel ? `${R.nSel} selected` : `all ${R.nAll} filtered`;
+      return `<label class="sw rep-tab${R.nAll ? '' : ' off'}"><input type="checkbox" data-rt="${tab}" ${ex.reportTabs[tab] ? 'checked' : ''} ${R.nAll ? '' : 'disabled'}><i></i>
+        <span>${esc(tabName(tab))}</span><span class="muted">${what}</span>${on ? `<span class="tno">Table ${n}</span>` : ''}</label>`;
+    }).join('');
+    const caps = reportData().parts.map(p => `<div class="row"><label class="muted">${esc(p.d.caption.match(/^Table \d+/) ? p.d.caption.match(/^Table \d+/)[0] : tabName(p.tab))}</label><textarea rows="2" data-x="caption" data-tab="${p.tab}">${esc(p.d.caption)}</textarea></div>`).join('');
+    return `<div class="row"><h5>Data</h5></div>
+      <div class="row"><label class="muted">Table</label>${sel('tab', opts, ex.tab)}</div>
+      <div class="row rep-list">${list}
+      <div class="note">Rows per table: the selected rows of that table, or – if none are selected there – all rows that pass its filters. Tables are numbered in this order; each has its own symmetry codes (I, II …) and footnotes.</div></div>
+      ${swx('reportHead', ex.reportHead, 'Header block')}
+      <div class="note">Compound, formula, space group, cell, T, R and source above the tables.</div>
+      <div class="row"><h5>Figures <span class="muted">(print / PDF)</span></h5></div>
+      ${swx('figTables', ex.figTables, 'One figure per table')}
+      ${swx('figView', ex.figView, 'Current view')}
+      <div class="note">A table figure shows that table's rows in the model, in the current orientation, with its symmetry legend. The current view comes last, exactly as shown.</div>
+      ${caps ? `<div class="row"><h5>Captions</h5></div>${caps}` : ''}`;
+  }
   function renderOpts() {
     let h = '';
-    if (ex.kind === 'table') {
+    if (isReport()) {
+      h += rowScopeHTML();
+      h += `<div class="row"><h5>Table</h5></div>
+        ${swx('strip', ex.strip, 'drop s.u. (values in parentheses)')}
+        <div class="row"><label class="muted">Minus sign in codes</label>${seg('minus', [['–', '1–x'], ['−', '1−x'], ['-', '1-x']], ex.minus)}</div>
+        <div class="row"><h5>Output</h5></div>
+        <div class="row"><label class="muted">Preview</label>${seg('preview', [['paper', 'Formatted'], ['md', 'Markdown']], ex.preview)}</div>
+        <div class="row"><label class="muted">Markdown superscript</label>${sel('mdSup', [['html', '<sup>I</sup> (GitHub, most editors)'], ['pandoc', '^I^ (Pandoc)']], ex.mdSup)}</div>
+        <div class="note">“Copy for Word” and Markdown contain the header and all tables; figures are added by “Print / PDF” only.</div>`;
+    } else if (ex.kind === 'table') {
       h += rowScopeHTML();
       h += `<div class="row"><h5>Table</h5></div>
         <div class="row"><label class="muted">Caption</label><textarea rows="3" data-x="caption">${esc(ex.captions[ex.tab] || defaultCaption(ex.tab))}</textarea></div>
@@ -251,6 +361,20 @@
       box.innerHTML = `<div class="imgbox"><img alt="Preview" draggable="false" src="${c.toDataURL('image/png')}"></div>`;
       return;
     }
+    if (isReport()) {
+      const r = reportData();
+      if (!r.parts.length) { box.innerHTML = '<div class="empty"><b>Nothing to export</b>Choose at least one table that has rows.</div>'; disableActions(true); return; }
+      disableActions(false);
+      if (ex.preview === 'md') { box.innerHTML = `<pre>${esc(reportMarkdown(r))}</pre>`; return; }
+      let h = r.head ? headHTML(r.head, false) : '', f = 0;
+      r.parts.forEach(p => {
+        h += `<section>${toHTML(p.d, false)}</section>`;
+        if (ex.figTables) h += `<p class="fig-ph">[Figure ${++f}: ${esc(tabName(p.tab))} – ${p.rows.length} row${p.rows.length === 1 ? '' : 's'}, added when printing]</p>`;
+      });
+      if (ex.figView) h += `<p class="fig-ph">[Figure ${++f}: current view, added when printing]</p>`;
+      box.innerHTML = `<div class="paper report">${h}</div>`;
+      return;
+    }
     const { rows } = exportRows();
     if (!rows.length) { box.innerHTML = `<div class="empty"><b>Nothing to export</b>The ${esc(tabName(ex.tab))} table has no rows with the current filters.</div>`; disableActions(true); return; }
     disableActions(false);
@@ -269,11 +393,13 @@
   function disableActions(off) { document.querySelectorAll('#expActions [data-act]').forEach(b => { b.disabled = off; }); }
 
   $('#expOpts').addEventListener('input', e => {
-    const el = e.target, k = el.dataset.x; if (!k) return;
-    if (k === 'caption') { ex.captions[ex.tab] = el.value; save(); renderPreview(); return; }
+    const el = e.target;
+    if (el.dataset.rt) { ex.reportTabs[el.dataset.rt] = el.checked; save(); renderOpts(); renderPreview(); return; }
+    const k = el.dataset.x; if (!k) return;
+    if (k === 'caption') { ex.captions[el.dataset.tab || ex.tab] = el.value; save(); renderPreview(); return; }
     ex[k] = el.type === 'checkbox' ? el.checked : el.value;
     save();
-    if (k === 'tab') renderOpts();
+    if (k === 'tab' || (isReport() && el.type === 'checkbox')) renderOpts();
     renderPreview();
   });
   $('#expOpts').addEventListener('click', e => {
@@ -284,7 +410,7 @@
   });
 
   /* ---------- actions ---------- */
-  const fname = ext => A.baseName() + (ex.kind === 'image' ? '' : '_' + ex.tab) + ext;
+  const fname = ext => A.baseName() + (ex.kind === 'image' ? '' : '_' + ex.tab) + ext;   // '_report' for the report
   function msg(t, ok) { const m = $('#expMsg'); if (!m) return; m.textContent = t; m.style.color = ok === false ? 'var(--danger)' : ''; clearTimeout(msg._t); msg._t = setTimeout(() => { m.textContent = ''; }, 3500); }
   async function copyText(t) {
     try { await navigator.clipboard.writeText(t); msg('Copied to the clipboard.'); }
@@ -301,19 +427,38 @@
     s.removeAllRanges(); ta.remove();
     msg(ok ? 'Copied to the clipboard.' : 'Copying is blocked here – use the download instead.', ok);
   }
-  function printDoc(d) {
-    let img = '';
-    if (ex.includeImg) {
-      const c = A.viewer.renderImage({ scale: 3, transparent: false, legend: true });
-      img = `<figure><img src="${c.toDataURL('image/png')}" alt=""><figcaption>Figure: ${esc(A.baseName())} – current view in XtalContacts.</figcaption></figure>`;
+  function printDoc(d, report) {
+    let img = '', body;
+    if (report) {
+      body = report.head ? headHTML(report.head, false) : '';
+      let f = 0;
+      report.parts.forEach(p => {
+        body += `<section>${toHTML(p.d, false)}</section>`;
+        if (ex.figTables) {
+          const tno = (p.d.caption.match(/^Table (\d+)/) || [])[1];
+          body += `<figure><img src="${tableFigure(p.rows)}" alt=""><figcaption>Figure ${++f}. ${esc(A.baseName())} – ${esc(FIG_NAMES[p.tab] || tabName(p.tab))}${tno ? ' (Table ' + tno + ')' : ''}; ${p.useSel ? 'selected' : 'all listed'} interactions. Symmetry codes in the figure legend.</figcaption></figure>`;
+        }
+      });
+      if (ex.figView) {
+        const c = A.viewer.renderImage({ scale: 3, transparent: false, legend: true });
+        body += `<figure><img src="${c.toDataURL('image/png')}" alt=""><figcaption>Figure ${++f}. ${esc(A.baseName())} – current view in XtalContacts.</figcaption></figure>`;
+      }
+    } else {
+      body = toHTML(d, false);
+      if (ex.includeImg) {
+        const c = A.viewer.renderImage({ scale: 3, transparent: false, legend: true });
+        img = `<figure><img src="${c.toDataURL('image/png')}" alt=""><figcaption>Figure: ${esc(A.baseName())} – current view in XtalContacts.</figcaption></figure>`;
+      }
     }
     const css = `@page{size:A4;margin:20mm}body{margin:0;font:11pt/1.45 'Times New Roman',Times,serif;color:#000}
       .cap{margin:0 0 6pt}table{border-collapse:collapse}th,td{padding:2.5pt 9pt;white-space:nowrap;text-align:center}
       th:first-child,td:first-child{text-align:left}thead th{border-top:1.5pt solid #000;border-bottom:.75pt solid #000;font-weight:bold}
       tbody tr:last-child td{border-bottom:1.5pt solid #000}sup{font-size:.7em}.fn{font-size:9.5pt;margin:5pt 0 0;max-width:170mm}
-      figure{margin:18pt 0 0;break-inside:avoid}figure img{max-width:100%;max-height:150mm}figcaption{font-size:9.5pt;margin-top:4pt}
-      .src{margin-top:16pt;font:8pt system-ui,sans-serif;color:#777}`;
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(A.baseName())} – ${esc(tabName(ex.tab))}</title><style>${css}</style></head><body>${toHTML(d, false)}${img}<div class="src">XtalContacts · ${esc(A.currentFile().name)} · ${new Date().toISOString().slice(0, 10)} · geometry computed with PLATON's criteria (A. L. Spek, Acta Cryst. 2009, D65, 148; 2020, E76, 1)</div></body></html>`;
+      figure{margin:18pt 0 24pt;break-inside:avoid}figure img{max-width:100%;max-height:150mm}figcaption{font-size:9.5pt;margin-top:4pt}
+      .src{margin-top:16pt;font:8pt system-ui,sans-serif;color:#777}
+      table.head{margin:0 0 16pt}table.head td{border:0!important;padding:0 12pt 1.5pt 0;text-align:left;white-space:normal}table.head td:first-child{font-weight:bold;white-space:nowrap}
+      section{margin:0 0 20pt}section .cap{break-after:avoid}`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(A.baseName())} – ${esc(report ? 'Report' : tabName(ex.tab))}</title><style>${css}</style></head><body>${body}${img}<div class="src">XtalContacts · ${esc(A.currentFile().name)} · ${new Date().toISOString().slice(0, 10)} · geometry computed with PLATON's criteria (A. L. Spek, Acta Cryst. 2009, D65, 148; 2020, E76, 1)</div></body></html>`;
     const fr = document.createElement('iframe');
     fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
     document.body.appendChild(fr);
@@ -327,7 +472,9 @@
   }
   $('#expActions').addEventListener('click', async e => {
     const b = e.target.closest('[data-act]'); if (!b) return;
-    const act = b.dataset.act, { rows } = exportRows();
+    const act = b.dataset.act;
+    if (isReport()) { reportAction(act); return; }
+    const { rows } = exportRows();
     if (act === 'png' || act === 'copyimg') {
       const c = A.viewer.renderImage({ scale: ex.imgScale, transparent: ex.transparent, legend: ex.legend });
       c.toBlob(async blob => {
@@ -356,5 +503,24 @@
     }
   });
 
-  window.XtalExport = { open, paperData: (tab, rows) => { ex.tab = tab; return paperData(tab, rows); }, toMarkdown, toHTML, cifLoop: (tab, rows) => cifLoop(tab, rows), siteSymmetry, settings: ex };
+  function reportMarkdown(r) {
+    return (r.head ? headMD(r.head) : '') + r.parts.map(p => toMarkdown(p.d)).join('\n');
+  }
+  async function reportAction(act) {
+    const r = reportData();
+    if (!r.parts.length) return;
+    if (act === 'md') { A.download(new Blob([reportMarkdown(r)], { type: 'text/markdown' }), fname('.md')); msg('Markdown saved.'); }
+    if (act === 'copymd') copyText(reportMarkdown(r));
+    if (act === 'print') printDoc(null, r);
+    if (act === 'word') {
+      const inner = (r.head ? headHTML(r.head, true) : '') + r.parts.map(p => toHTML(p.d, true)).join('<p style="margin:0 0 14pt">&nbsp;</p>');
+      const plain = (r.head ? headPlain(r.head) + '\n\n' : '') + r.parts.map(p => toPlain(p.d)).join('\n\n');
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([`<html><head><meta charset="utf-8"></head><body>${inner}</body></html>`], { type: 'text/html' }), 'text/plain': new Blob([plain], { type: 'text/plain' }) })]);
+        msg('Report copied – paste it into Word.');
+      } catch (err) { fallbackCopy(null, inner); }
+    }
+  }
+
+  window.XtalExport = { open, paperData: (tab, rows) => { ex.tab = tab; return paperData(tab, rows); }, toMarkdown, toHTML, cifLoop: (tab, rows) => cifLoop(tab, rows), siteSymmetry, settings: ex, reportData, reportMarkdown };
 })();

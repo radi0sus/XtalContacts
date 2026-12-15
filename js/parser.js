@@ -562,6 +562,86 @@
     return !a || (a.s === 1 && a.tr[0] === 0 && a.tr[1] === 0 && a.tr[2] === 0);
   }
 
-  global.PlatonLis = { parse, parseARU, applyARU, aruText, isIdentity, mulMV, cleanLines };
+
+  /* ---------- Space group symbol in ITA style ----------
+   * Letters italic, digits upright, rotoinversions with an overbar, screw axes with a subscript
+   * (P2₁/c, P1̄, P4₂/mnm, Fd3̄m). The symbol is split at spaces when it has them ('P 21 21 21',
+   * as in most CIFs). Without spaces ('P212121', PLATON listings) every possible split is tried
+   * and the first one that is a valid Hermann–Mauguin symbol wins, so that P432, P422, P3121,
+   * P31m or P4212 are read correctly. Returns HTML. */
+  function sgSymbols(body, allowScrew) {
+    const out = [];
+    const rec = (i, acc) => {
+      if (i >= body.length) { out.push(acc); return; }
+      const ch = body[i];
+      const withSlash = (sym, j) => {
+        // an optional '/x' belongs to the symbol before it (2/m, 4₁/a, 6₃/m)
+        if (body[j] === '/' && j + 1 < body.length) rec(j + 2, acc.concat([Object.assign({}, sym, { slash: body[j + 1] })]));
+        else rec(j, acc.concat([sym]));
+      };
+      if (/[A-Za-z]/.test(ch)) { withSlash({ letter: ch }, i + 1); return; }
+      if (ch === '-' && /\d/.test(body[i + 1] || '')) { withSlash({ d: body[i + 1], bar: true }, i + 2); return; }
+      if (/\d/.test(ch)) {
+        const d = +ch, e = +(body[i + 1] || 'x');
+        if (allowScrew && '2346'.indexOf(ch) >= 0 && e >= 1 && e < d) withSlash({ d: ch, sub: String(e) }, i + 2);
+        withSlash({ d: ch }, i + 1);
+        return;
+      }
+      rec(i + 1, acc);   // unknown character: skip
+    };
+    rec(0, []);
+    return out;
+  }
+  function sgValid(lat, S) {
+    const n = S.length;
+    if (!n) return false;
+    const plain = (s, d) => s.d === d && !s.sub && !s.bar && !s.slash;
+    const ones = S.filter(s => plain(s, '1')).length;
+    const f = S[0];
+    const third = f.d === '3' && !f.slash;                 // 3, 3₁, 3₂, 3̄
+    const tetHex = (f.d === '4' || f.d === '6');
+    if (n === 1) return true;
+    if (n === 2) return lat === 'R' || (S[1].d === '3' && !S[1].sub);   // R32, R3m … or cubic short (P2₁3, Pm3̄)
+    if (n !== 3) return false;
+    if (S[1].d === '3' && !S[1].sub) return ones === 0;     // cubic: P432, Fd3̄m, P4₃32
+    if (third) return ones === 1 && !plain(f, '1');         // trigonal: P3₁21, P31m, P3̄1c
+    if (tetHex) return ones === 0;                           // P4₂2₁2, P6₃/mmc
+    return ones === 0 || (ones === 2 && plain(S[0], '1') && plain(S[2], '1'));   // orthorhombic, or monoclinic full P12₁/c1
+  }
+  function sgSymHTML(s) {
+    const it = t => '<i>' + t + '</i>';
+    let h = s.letter ? it(s.letter) : s.bar ? '<span style="text-decoration:overline">' + s.d + '</span>' : s.d + (s.sub ? '<sub>' + s.sub + '</sub>' : '');
+    if (s.slash) h += '/' + (/\d/.test(s.slash) ? s.slash : it(s.slash));
+    return h;
+  }
+  function sgHTML(name) {
+    const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    name = String(name || '').trim().replace(/^['"]|['"]$/g, '');
+    if (!name) return '';
+    // keep a setting/origin suffix ('R -3 :H', 'P 4/n :2', 'P21/c (No. 14)') upright
+    let suffix = '';
+    const m = name.match(/^(.*?)(\s*[:(].*)$/);
+    if (m) { name = m[1].trim(); suffix = m[2]; }
+    const lat = name[0].toUpperCase();
+    if ('PABCFIRH'.indexOf(lat) < 0) return esc(name + suffix);
+    const rest = name.slice(1).trim();
+    let S = null;
+    if (/\s/.test(rest)) {
+      // spaced: each token is one symbol; a two-digit token is a screw axis (21, 41, 63)
+      S = [];
+      for (const tok of rest.split(/\s+/)) {
+        const t = tok.match(/^(-?)(\d)(\d?)(?:\/(\w))?$|^([A-Za-z])(?:\/(\w))?$/);
+        if (!t) { S = null; break; }
+        S.push(t[5] ? { letter: t[5], slash: t[6] } : { d: t[2], bar: !!t[1], sub: t[3] || '', slash: t[4] });
+      }
+    }
+    if (!S) {
+      const cand = sgSymbols(rest.replace(/\s+/g, ''), lat !== 'R');
+      S = cand.find(c => sgValid(lat, c)) || cand[cand.length - 1] || [];
+    }
+    return '<i>' + lat + '</i>' + S.map(sgSymHTML).join('') + esc(suffix);
+  }
+
+  global.PlatonLis = { parse, parseARU, applyARU, aruText, isIdentity, mulMV, cleanLines, sgHTML };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.PlatonLis;
 })(typeof window !== 'undefined' ? window : globalThis);

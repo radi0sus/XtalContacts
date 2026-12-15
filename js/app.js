@@ -144,6 +144,7 @@
   function showEmpty() {
     state.model = null; state.sel = []; state.lastId = null;
     viewer.setScene({});
+    if (window.AtomStyle) window.AtomStyle.sync();
     $('#dropHint').hidden = false;
     $('#crystalInfo').hidden = true;
     $('#tabs').innerHTML = '';
@@ -241,7 +242,7 @@
     el.innerHTML = [
       `<span><b>${esc(m.name || m.fileName)}</b></span>`,
       m.formula ? `<span>${esc(m.formula)}</span>` : '',
-      `<span><i>${esc(m.spaceGroup || '')}</i></span>`,
+      (m.spaceGroupHM || m.spaceGroup) ? `<span class="sg" title="Space group ${esc(m.spaceGroupHM || m.spaceGroup)}">${P.sgHTML(m.spaceGroupHM || m.spaceGroup)}</span>` : '',
       c.a ? `<span>a ${c.a_s}, b ${c.b_s}, c ${c.c_s} Å</span>` : '',
       c.a ? `<span>α ${c.alpha_s}, β ${c.beta_s}, γ ${c.gamma_s}°</span>` : '',
       m.temp ? `<span>T ${esc(m.temp)}</span>` : '',
@@ -583,7 +584,8 @@
   }
   document.addEventListener('keydown', e => {
     if (!state.model || document.querySelector('dialog[open]')) return;
-    if (e.target.matches && e.target.matches('input[type=text], input[type=number], select, textarea')) return;
+    if (e.target.matches && e.target.matches('input[type=text], input[type=number], input[type=range], select, textarea')) return;
+    if (e.target.closest && e.target.closest('#lookPanel')) return;   // keys inside the atom style panel
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveSel(e.key === 'ArrowDown' ? 1 : -1); }
     else if (e.key === 'Escape' && state.sel.length) { e.preventDefault(); clearSel(); }
@@ -803,6 +805,7 @@
 
     const legend = [...G.ops.entries()].map(([op, n]) => ({ code: roman(n), text: prettySym(P.aruText(m, op)) + '   [' + op + ']', color: o.colors === 'symmetry' ? symColor(n) : null }));
     viewer.setScene({ atoms, bonds, dashes: G.dashes, rings: G.rings, markers: G.markers, lines, legend });
+    if (window.AtomStyle) window.AtomStyle.sync();   // element list / active style of the atom style panel
 
     if (fitAll === 'keep') return;   // display options only: keep zoom, centre and orientation
     if (fitAll) viewer.fit(atoms.filter(a => !a.ghost).map(a => a.p), false);
@@ -883,6 +886,7 @@
       current: state.cur, tab: state.tab, filters: state.filters, sort: state.sort,
       sel: state.sel, lastId: state.lastId, opts: state.opts, hiddenRes: [...state.hiddenRes],
       view: { R: viewer.R, center: viewer.center, scale: viewer.scale, pan: viewer.pan },
+      look: viewer.opts.look,
       theme: document.documentElement.dataset.theme || 'auto'
     };
   }
@@ -892,6 +896,8 @@
     download(new Blob([JSON.stringify(sessionData())], { type: 'application/json' }), name + '.xtal.json');
   });
   async function restoreSession(d) {
+    // An exported atom style (.xtal-style.json) dropped or opened like a session
+    if (d && d.app === 'XtalContacts' && d.kind === 'atom-style' && window.AtomStyle) { window.AtomStyle.importLook(d); return; }
     if (!d || d.app !== 'XtalContacts' || !Array.isArray(d.files)) { alert('This JSON file is not an XtalContacts session.'); return; }
     $('#busy').hidden = false;
     await nextFrame();
@@ -904,6 +910,7 @@
     state.files = files;
     instCache.clear();
     Object.assign(state.opts, d.opts || {});
+    if (d.look && window.AtomStyle) window.AtomStyle.setLook(d.look, true);
     syncToolbar();
     selectFile(Math.max(0, Math.min(files.length - 1, d.current | 0)));
     state.filters = clone(DEFAULT_FILTERS);
@@ -972,7 +979,7 @@
     state, viewer, P, TABS, COLS, COL, filtered, findItem, cgRows, symText, prettySym, roman, opOf, esc, download, isIntra,
     currentFile: () => state.files[state.cur],
     baseName: () => state.cur >= 0 ? state.files[state.cur].name.replace(/\.(cif|lis|txt)$/i, '') : 'xtalcontacts',
-    sessionData, restoreSession,
+    sessionData, restoreSession, rebuild,
     loadText: (text, name) => { state.files.push({ name, text, model: computeModel(text, name) }); selectFile(state.files.length - 1); }
   };
 })();

@@ -10,7 +10,26 @@
     Ru: '#2a8f8f', Rh: '#2a7c9a', Pd: '#0f6f84', Pt: '#c9c9d9', Au: '#f2c230', Ag: '#bfbfbf', Hg: '#b8b8d0', Li: '#cc80ff', Na: '#ab5cf2', K: '#8f40d4',
     Mg: '#8aff00', Ca: '#3dff00', Al: '#bfa6a6', Ti: '#bfc2c7', V: '#a6a6ab', Ga: '#c28f8f', Ge: '#668f8f', As: '#bd80e3', Sn: '#668080', Sb: '#9e63b5', Te: '#d47a00'
   };
-  const ELRAD = { H: 0.25 }; // display radius override (Å)
+  const ELRAD = { H: 0.25 }; // default ball-and-stick radius override (Å)
+
+  // Default per-element display settings, editable through the atom style panel (opts.look)
+  function defaultLook() {
+    return {
+      colors: {},                               // element -> '#rrggbb' (overrides ELCOL)
+      radii: { ballstick: {}, spacefill: {} },  // style -> element -> radius in Å (overrides the defaults)
+      scale: { ballstick: 1, spacefill: 1 },    // global radius factor per style (non-destructive)
+      bond: { ballstick: 0.11, stick: 0.16 },   // stick radius in Å
+      bondColor: 'element',                     // 'element' (split half bonds) | 'uniform'
+      bondUniform: '#8a9099',
+      labelPx: 12                               // label font size in screen pixels
+    };
+  }
+  /* Default display radius (Å) of an element for a style; cov/vdw from the model's element table */
+  function defaultRadius(style, el, cov, vdw) {
+    if (style === 'spacefill') return vdw || 1.5;
+    if (style === 'ballstick') return ELRAD[el] !== undefined ? ELRAD[el] : Math.min(0.45, 0.2 + (cov || 0.7) * 0.25);
+    return 0;
+  }
 
   function hexToRgb(h) {
     h = h.replace('#', '');
@@ -50,6 +69,7 @@
       this.cv = canvas;
       this.ctx = canvas.getContext('2d');
       this.opts = Object.assign({ style: 'ballstick', fog: true, labels: 'none', bg: '#ffffff', fg: '#222' }, opts || {});
+      this.opts.look = MolViewer.normalizeLook(this.opts.look);
       this.R = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
       this.center = [0, 0, 0];
       this.scale = 25;
@@ -135,12 +155,22 @@
       this.draw();
     }
 
+    /* Element colour: user override, else the built-in table */
+    elColor(el) { const c = this.opts.look.colors[el]; return c || ELCOL[el] || '#c0c0c0'; }
+
+    /* Stick (bond) radius in Å for the current style; 0 = wireframe line, -1 = no bonds */
+    bondRadius() {
+      const st = this.opts.style, L = this.opts.look;
+      return st === 'wire' ? 0 : st === 'spacefill' ? -1 : st === 'stick' ? L.bond.stick : L.bond.ballstick;
+    }
+
     atomRadius(a) {
-      const st = this.opts.style;
+      const st = this.opts.style, L = this.opts.look;
       if (st === 'wire') return 0;
-      if (st === 'stick') return 0.16;
-      if (st === 'spacefill') return a.vdw || 1.5;
-      return ELRAD[a.el] !== undefined ? ELRAD[a.el] : Math.min(0.45, 0.2 + (a.cov || 0.7) * 0.25);
+      if (st === 'stick') return L.bond.stick;
+      const set = L.radii[st] || {};
+      const r = set[a.el] !== undefined ? set[a.el] : defaultRadius(st, a.el, a.cov, a.vdw);
+      return r * (L.scale[st] || 1);
     }
 
     draw() {
@@ -169,7 +199,8 @@
         items.push({ z: Math.min(...pp.map(p => p[2])) - 0.5, k: 'ring', pp, r });
       }
       // Bonds (half sticks)
-      const bw = o.style === 'wire' ? 0 : o.style === 'stick' ? 0.16 : o.style === 'spacefill' ? -1 : 0.11;
+      const bw = this.bondRadius();
+      const uniBond = o.look.bondColor === 'uniform' ? o.look.bondUniform : null;
       if (bw >= 0) {
         // Each half bond starts where the cylinder leaves the sphere surface (not at the atom centre),
         // so the sphere hides the part inside it; on equal depth the sphere wins.
@@ -215,7 +246,7 @@
           ctx.strokeStyle = rgb(hexToRgb(it.r.color), 0.8); ctx.lineWidth = 1.5; ctx.stroke();
         } else if (it.k === 'bond') {
           const a = it.a;
-          let c = hexToRgb(a.color || ELCOL[a.el] || '#c0c0c0');
+          let c = hexToRgb(uniBond || a.color || this.elColor(a.el));
           // Symmetry partners: opaque but faded towards the background (no see-through artefacts)
           c = mix(c, bg, a.ghost ? Math.max(o.ghostFade === undefined ? 0.42 : o.ghostFade, fogOf(it.z)) : fogOf(it.z));
           const alpha = 1;
@@ -285,7 +316,7 @@
         } else if (it.k === 'atom') {
           const a = it.a;
           const rr = this.atomRadius(a) * this.scale * (a.hl ? 1.15 : 1);
-          let c = hexToRgb(a.color || ELCOL[a.el] || '#c0c0c0');
+          let c = hexToRgb(a.color || this.elColor(a.el));
           // Symmetry partners: opaque but faded towards the background (no see-through artefacts)
           c = mix(c, bg, a.ghost ? Math.max(o.ghostFade === undefined ? 0.42 : o.ghostFade, fogOf(it.z)) : fogOf(it.z));
           const alpha = 1;
@@ -328,15 +359,16 @@
       }
       ctx.setLineDash([]);
 
-      // Labels
-      ctx.font = '12px system-ui, sans-serif';
+      // Labels (one size for all labels, in screen pixels)
+      const lp = this.labelPx(), lf = lp + 'px system-ui, sans-serif';
+      ctx.font = lf;
       ctx.textBaseline = 'middle';
       sc.atoms.forEach((a, i) => {
         if (!a.showLabel) return;
         const p = P[i];
         const rr = this.atomRadius(a) * this.scale;
         ctx.fillStyle = a.ghost ? this.opts.fgMuted || '#666' : this.opts.fg;
-        ctx.strokeStyle = this.opts.bg; ctx.lineWidth = 3; ctx.lineJoin = 'round';
+        ctx.strokeStyle = this.opts.bg; ctx.lineWidth = Math.max(2, lp / 4); ctx.lineJoin = 'round';
         const x = p[0] + rr + 2, y = p[1] - rr * 0.6;
         const t = a.labelText || a.label;
         ctx.strokeText(t, x, y);
@@ -344,16 +376,17 @@
         if (a.labelSup) {
           // Symmetry code as raised small capitals (Unicode has no superscript capital Roman numerals)
           const w = ctx.measureText(t).width;
-          ctx.font = '600 9px system-ui, sans-serif';
-          ctx.strokeText(a.labelSup, x + w + 1, y - 5);
-          ctx.fillText(a.labelSup, x + w + 1, y - 5);
-          ctx.font = '12px system-ui, sans-serif';
+          const ss = Math.round(lp * 0.75 * 10) / 10, dy = lp * 0.42;
+          ctx.font = '600 ' + ss + 'px system-ui, sans-serif';
+          ctx.strokeText(a.labelSup, x + w + 1, y - dy);
+          ctx.fillText(a.labelSup, x + w + 1, y - dy);
+          ctx.font = lf;
         }
       });
       for (const m of sc.markers) {
         if (!m.label) continue;
         const p = this.project(m.p);
-        this._tag(m.label, p[0] + 8, p[1] + 10, m.color || '#e0218a', false, m.sup);
+        this._tag(m.label, p[0] + 8 * lp / 12, p[1] + 10 * lp / 12, m.color || '#e0218a', false, m.sup);
       }
 
       // Legend (symmetry operations): entries are { code, text } or plain strings
@@ -382,24 +415,27 @@
       this._P = P;
     }
 
+    labelPx() { const v = +this.opts.look.labelPx; return v >= 6 && v <= 48 ? v : 12; }
+
+    /* Boxed tag (distances, Cg labels); scales with the label size (12 px = original size) */
     _tag(text, x, y, color, center, sup) {
-      const ctx = this.ctx;
-      ctx.font = '600 8.5px system-ui, sans-serif';
-      const ws = sup ? ctx.measureText(sup).width + 1.5 : 0;
-      ctx.font = 'bold 11.5px system-ui, sans-serif';
+      const ctx = this.ctx, k = this.labelPx() / 12;
+      ctx.font = '600 ' + (8.5 * k).toFixed(1) + 'px system-ui, sans-serif';
+      const ws = sup ? ctx.measureText(sup).width + 1.5 * k : 0;
+      ctx.font = 'bold ' + (11.5 * k).toFixed(1) + 'px system-ui, sans-serif';
       ctx.textBaseline = 'middle';
       const tw = ctx.measureText(text).width;
-      const w = tw + ws + 8;
+      const w = tw + ws + 8 * k, h = 16 * k;
       const x0 = center ? x - w / 2 : x;
       ctx.fillStyle = this.opts.bg;
       ctx.globalAlpha = 0.88;
-      ctx.fillRect(x0, y - 8, w, 16);
+      ctx.fillRect(x0, y - h / 2, w, h);
       ctx.globalAlpha = 1;
       ctx.strokeStyle = color; ctx.lineWidth = 1;
-      ctx.strokeRect(x0 + 0.5, y - 7.5, w - 1, 15);
+      ctx.strokeRect(x0 + 0.5, y - h / 2 + 0.5, w - 1, h - 1);
       ctx.fillStyle = color;
-      ctx.fillText(text, x0 + 4, y + 0.5);
-      if (sup) { ctx.font = '600 8.5px system-ui, sans-serif'; ctx.fillText(sup, x0 + 5.5 + tw, y - 3.5); }
+      ctx.fillText(text, x0 + 4 * k, y + 0.5);
+      if (sup) { ctx.font = '600 ' + (8.5 * k).toFixed(1) + 'px system-ui, sans-serif'; ctx.fillText(sup, x0 + 5.5 * k + tw, y - 3.5 * k); }
     }
 
     pickAt(x, y) {
@@ -492,6 +528,27 @@
     }
   }
 
+  /* Fill in missing/invalid fields of a look object (from storage, a session or an imported file) */
+  MolViewer.normalizeLook = function (L) {
+    const d = defaultLook();
+    if (!L || typeof L !== 'object') return d;
+    const hex = v => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
+    const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
+    const out = d;
+    if (L.colors && typeof L.colors === 'object') Object.keys(L.colors).forEach(e => { if (hex(L.colors[e])) out.colors[e] = L.colors[e].toLowerCase(); });
+    ['ballstick', 'spacefill'].forEach(st => {
+      const R = L.radii && L.radii[st];
+      if (R && typeof R === 'object') Object.keys(R).forEach(e => { if (num(R[e], 0.01, 10)) out.radii[st][e] = R[e]; });
+      if (L.scale && num(L.scale[st], 0.05, 5)) out.scale[st] = L.scale[st];
+    });
+    ['ballstick', 'stick'].forEach(st => { if (L.bond && num(L.bond[st], 0.01, 1)) out.bond[st] = L.bond[st]; });
+    if (L.bondColor === 'uniform' || L.bondColor === 'element') out.bondColor = L.bondColor;
+    if (hex(L.bondUniform)) out.bondUniform = L.bondUniform.toLowerCase();
+    if (num(L.labelPx, 6, 48)) out.labelPx = L.labelPx;
+    return out;
+  };
+  MolViewer.defaultLook = defaultLook;
+  MolViewer.defaultRadius = defaultRadius;
   MolViewer.ELCOL = ELCOL;
   global.MolViewer = MolViewer;
 })(window);

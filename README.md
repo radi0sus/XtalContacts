@@ -63,7 +63,8 @@ A.L. Spek, *Acta Cryst.* (2009) D65, 148–155; A.L. Spek, *Acta Cryst.* (2020) 
 - **Layout:** drag the bar between model and tables to resize (double-click resets). The half-circle button switches the theme (system / light / dark).
 - **Tables:** click a row to show the interaction; the partner molecule is drawn faded and labelled with an upper-case Roman symmetry code (Cl1B<sup>I</sup>, Cg7<sup>II</sup> …) that is explained in the legend and repeated in the table's Symmetry column. Ctrl/⌘-click or Shift-click selects several rows, "Show all" selects all filtered rows. Click headers to sort.
 - **Keyboard:** ↑ / ↓ walk through the current table, Esc clears the selection.
-- **Toolbar:** display style (Ball / Stick / Wire / Space), labels, colour scheme, H atoms, all Cg; "More" holds disorder parts, carbon-only colouring, unit cell, depth cueing and auto-zoom. The a / b / c* views, fit and image export float in the top-right corner of the model.
+- **Toolbar:** display style (Ball / Stick / Wire / Space), labels, colour scheme, H atoms, all Cg; "More" holds disorder parts, carbon-only colouring, unit cell, depth cueing and auto-zoom; "Atoms" opens the atom style panel. The a / b / c* views, fit and image export float in the top-right corner of the model.
+- **Atom style ("Atoms"):** one panel for all display styles. Per element of the loaded structure: colour (shared by all styles) and radius in Å (Ball & stick and Spacefill each have their own radius set; Stick uses the stick radius for all atoms, Wireframe has no spheres). Global: **radius scale** for all radii of the current style – non-destructive, the effective radius is shown next to each Å value, "Apply" writes the scaled values into the Å values and sets the scale back to 1.00×; stick radius (Å); bond colour by atom or uniform; one **label size** (px) for all labels in the model (atoms, distances, Cg). Colour presets (default, Jmol/CPK, grayscale), Export / Import as `.xtal-style.json` (also by drag & drop), reset per element (↺) or "Reset all". The settings are remembered in the browser and saved with the session.
 - **Colour schemes:** *element* (default); *each molecule* – every molecule shown gets its own colour, the molecules of the asymmetric unit as well as each symmetry copy; *sym. copy* – the asymmetric unit keeps element colours and every symmetry-generated molecule gets the colour shown next to its code (I, II …) in the legend and in the table. "Colour carbon atoms only" keeps element colours for heteroatoms.
 - **π···π:** ring faces, Cg points, the Cg···Cg line and (dotted) the perpendicular from Cg(J) onto plane I (slippage). "Stacking" limits to Cg···Cg ≤ 4.0 Å and α ≤ 20°.
 - **Contacts:** intra/inter, < ΣvdW, << ΣvdW−0.2, hide H···H, hide I↔J duplicates, search (atom, element, class). Clicking an atom in the model sets the search to that atom.
@@ -77,11 +78,12 @@ A.L. Spek, *Acta Cryst.* (2009) D65, 148–155; A.L. Spek, *Acta Cryst.* (2020) 
 | Export | Content |
 |---|---|
 | **Paper table** | Journal-style table (D–H···A, D–H, H···A, D···A, ∠ for H-bonds; matching columns for X–H···π, Y–X···π, π···π, contacts, Cg). Symmetry codes are numbered I, II, III … in table order (or as in the viewer) with the footnote "Symmetry codes: (I) 1–x, 2–y, 1–z; …", ring footnotes "Cg2 is the centroid of the C1–…–C6 ring", editable caption, optional removal of s.u. Output: **Copy for Word** (formatted table on the clipboard for Word / LibreOffice / Google Docs), **Markdown** (copy or .md), **Print / PDF** (A4 page via the print dialog, optionally with the current view as figure). |
+| **Report (all tables)** | choose "Report (all tables)" under *Table*: all ticked tables one after another, numbered Table 1, 2 … (captions editable). Rows per table: its selected rows, or all rows that pass its filters if none are selected there. Each table has its own symmetry codes and footnotes. Optional header block (compound, formula, space group, cell, T, R, source). Figures for **Print / PDF**: one per table (its rows in the model, current orientation, with symmetry legend) and/or the current view. Copy for Word and Markdown contain header and tables. |
 | **CIF loop** | `_geom_hbond_*` loop (H-bonds) or `_geom_contact_*` loop (contacts) with s.u. and site-symmetry codes `n_klm` in the operator numbering of the CIF itself. CIF input only. |
 | **Image** | PNG of the current view at 1–4× resolution, optionally with transparent background and with/without the symmetry legend; download or copy to the clipboard. |
 | **CSV** | all table columns, `;` `,` or tab separated, UTF-8 with BOM. |
 
-**Save session** stores everything in one `.xtal.json` file: the loaded files themselves, the current file and tab, filters, sorting, selection, display options and the view. Open that file again (button or drag & drop) to continue exactly there; the interactions are recalculated from the stored CIF on loading.
+**Save session** stores everything in one `.xtal.json` file: the loaded files themselves, the current file and tab, filters, sorting, selection, display options, the atom style and the view. Open that file again (button or drag & drop) to continue exactly there; the interactions are recalculated from the stored CIF on loading.
 
 ## Files
 
@@ -94,6 +96,7 @@ js/parser.js     – PLATON .lis reader (LIS -> model)
 js/viewer.js     – canvas 3D viewer
 js/app.js        – files, tables, filters, selection, scene, session
 js/export.js     – export dialog (paper table, CIF loop, image, CSV)
+js/atomstyle.js  – atom style panel (element colours and radii, scale, bonds, label size)
 examples/        – sjg2_24, sjg3_24, sjg5_24 (.cif and .lis)
 tests/           – compare.js, run-all.js, reference/*.lis (PLATON V-200626)
 ```
