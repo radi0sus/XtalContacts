@@ -167,10 +167,10 @@
     atomRadius(a) {
       const st = this.opts.style, L = this.opts.look;
       if (st === 'wire') return 0;
-      if (st === 'stick') return L.bond.stick;
+      if (st === 'stick') return L.bond.stick * (a.rScale || 1);
       const set = L.radii[st] || {};
       const r = set[a.el] !== undefined ? set[a.el] : defaultRadius(st, a.el, a.cov, a.vdw);
-      return r * (L.scale[st] || 1);
+      return r * (L.scale[st] || 1) * (a.rScale || 1);   // rScale: thinner drawing (comparison overlay)
     }
 
     draw() {
@@ -205,8 +205,8 @@
         // Each half bond starts where the cylinder leaves the sphere surface (not at the atom centre),
         // so the sphere hides the part inside it; on equal depth the sphere wins.
         const inset = at => {
-          const R = this.atomRadius(at) * (at.hl ? 1.15 : 1);
-          return bw > 0 && R > bw + 0.01 ? Math.sqrt(R * R - bw * bw) : 0;
+          const R = this.atomRadius(at) * (at.hl ? 1.15 : 1), b = bw * (at.rScale || 1);
+          return b > 0 && R > b + 0.01 ? Math.sqrt(R * R - b * b) : 0;
         };
         for (const b of sc.bonds) {
           const A = sc.atoms[b.a], B = sc.atoms[b.b];
@@ -256,7 +256,7 @@
             ctx.beginPath(); ctx.moveTo(it.p1[0], it.p1[1]); ctx.lineTo(it.p2[0], it.p2[1]); ctx.stroke();
           } else {
             // Shaded cylinder (half bond) lit from the upper left, like the spheres
-            const r = Math.max(0.75, bw * this.scale);
+            const r = Math.max(0.75, bw * this.scale * (a.rScale || 1));
             const dx = it.p2[0] - it.p1[0], dy = it.p2[1] - it.p1[1], L = Math.hypot(dx, dy);
             if (L > 0.3) {
               const ux = dx / L, uy = dy / L;
@@ -413,6 +413,13 @@
       }
       ctx.restore();
       this._P = P;
+      // linked viewer (comparison side by side): same orientation, centre, zoom and pan
+      if (this.linked && !this._sync && !this._off) {
+        const v = this.linked;
+        v._sync = true;
+        try { v.R = this.R; v.center = this.center.slice(); v.scale = this.scale; v.pan = this.pan.slice(); v.draw(); }
+        finally { v._sync = false; }
+      }
     }
 
     labelPx() { const v = +this.opts.look.labelPx; return v >= 6 && v <= 48 ? v : 12; }
@@ -459,12 +466,13 @@
       const off = document.createElement('canvas');
       off.width = Math.round(this.w * k); off.height = Math.round(this.h * k);
       const keep = { ctx: this.ctx, P: this._P, tr: this.opts.transparent, lg: this.opts.legend };
+      this._off = true;
       this.ctx = off.getContext('2d');
       this.ctx.setTransform(k, 0, 0, k, 0, 0);
       this.opts.transparent = !!opt.transparent;
       this.opts.legend = opt.legend !== false;
       try { this.draw(); } finally {
-        this.ctx = keep.ctx; this._P = keep.P; this.opts.transparent = keep.tr; this.opts.legend = keep.lg;
+        this.ctx = keep.ctx; this._P = keep.P; this.opts.transparent = keep.tr; this.opts.legend = keep.lg; this._off = false;
       }
       return off;
     }

@@ -71,6 +71,17 @@ A.L. Spek, *Acta Cryst.* (2009) D65, 148–155; A.L. Spek, *Acta Cryst.* (2020) 
 - **Structure:** show/hide residues (e.g. solvent), symmetry operations, notes.
 - **Mouse:** drag rotate · Shift/right-drag pan · Ctrl-drag rotate about the view axis · wheel zoom · double-click center. Touch: drag and pinch.
 
+## Compare two structures
+
+With two or more files loaded, the tab **⇄ Compare** appears (phase 1: the same structure, e.g. one compound at 100 K and 200 K).
+
+- **Check** (traffic light): same space group *and setting* (compared by the symmetry operations, not by the name), similar cell (lengths ≤ 5 %, angles ≤ 5°), ≥ 90 % shared atom labels with the same element, and RMSD ≤ 0.25 Å of the non-H atoms. If B uses another choice of the asymmetric unit or origin, every residue of B is brought onto A by a symmetry operation (plus lattice translations); symmetry codes are then given in the frame of A. Pairs that fail are not compared (overview only); other space groups, polymorphs and different compounds are not supported yet.
+- **Overview:** the check, crystal data of A and B with Δ and Δ %, and per kind of interaction the numbers in A, in B, in both, only in A, only in B and with a significant change.
+- **Tables** (H-bonds, X–H···π, Y–X···π, π···π, contacts): interactions matched by their atoms (rings by their ring atoms, so different Cg numbers do not matter) and the symmetry operation. Values of A and B with Δ, and Δ/σ = |Δ| / √(σA² + σB²) of the main distance; changes ≥ 2/3/5σ are highlighted. The criteria are those of the single tabs. An interaction that meets them in one structure only is still shown with the value of the other: grey = listed there but misses the criteria, italics = not listed, calculated from the coordinates (no s.u.). Filter all / significant / only A / only B; sort by table order, Δ/σ or |Δ|.
+- **3D:** *Side by side* (default) – A left, B right in two linked views: rotating, zooming or panning either one moves both; B is brought into the orientation of A (symmetry operation for another choice of the asymmetric unit, then a rigid least-squares fit on all non-H atoms that match). *Overlay* – B drawn thinner in orange inside A, with the fit RMSD in the legend. *Single* – one structure, switch A / B with "Model". Clicking a row shows the interaction in both structures; a caption says when it is not listed or misses the criteria in one of them. ↑ / ↓ walk through the table.
+- **Plot:** main distance of A against B with the diagonal (no change); significant changes highlighted, calculated values hollow; click a point to show it.
+- **Export:** Image (side by side: both views in one PNG with captions), Copy for Word and Print / PDF with a two-row journal header (e.g. D···A over 100 K | 200 K), Markdown, CSV; footnotes for symmetry codes, Cg rings, Δ, values that miss the criteria (*) and calculated values (†).
+
 ## Export
 
 "Export" (header), "Table…" (above the table) and the camera button open the export dialog. Rows are the selected rows of a table, or – if none are selected – all rows that pass the filters, in table order.
@@ -96,6 +107,8 @@ js/parser.js     – PLATON .lis reader (LIS -> model)
 js/viewer.js     – canvas 3D viewer
 js/app.js        – files, tables, filters, selection, scene, session
 js/export.js     – export dialog (paper table, CIF loop, image, CSV)
+js/compare-core.js – comparison of two structures: check, RMSD, matching, values
+js/compare.js    – Compare tab (overview, tables, model, export)
 js/atomstyle.js  – atom style panel (element colours and radii, scale, bonds, label size)
 examples/        – sjg2_24, sjg3_24, sjg5_24 (.cif and .lis)
 tests/           – compare.js, run-all.js, reference/*.lis (PLATON V-200626)

@@ -139,7 +139,7 @@
     state.files.splice(i, 1);
     if (!state.files.length) { state.cur = -1; showEmpty(); renderChips(); return; }
     if (i === state.cur) selectFile(Math.min(i, state.files.length - 1));
-    else { if (i < state.cur) state.cur--; renderChips(); }
+    else { if (i < state.cur) state.cur--; renderChips(); renderTabs(); if (state.tab === 'compare' || state.files.length < 2) renderPanel(); }
   }
   function showEmpty() {
     state.model = null; state.sel = []; state.lastId = null;
@@ -295,17 +295,20 @@
   }
 
   function renderTabs() {
+    const canCompare = state.files.length >= 2 && !!window.XtalCompare;
+    if (state.tab === 'compare' && !canCompare) state.tab = 'hb';
     $('#tabs').innerHTML = TABS.map(t => {
       const k = t.id === 'struct' ? -1 : filtered(t.id).length;
       const n = k < 0 ? '' : `<span class="n ${k ? '' : 'zero'}">${k}</span>`;
       const dot = COL[t.id] ? `<span class="dot" style="background:${COL[t.id]}"></span>` : '';
       return `<button class="tab ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}">${dot}${t.name}${n}</button>`;
-    }).join('');
+    }).join('') + (canCompare ? `<button class="tab tab-cmp ${state.tab === 'compare' ? 'active' : ''}" data-tab="compare" title="Compare two loaded structures (e.g. 100 K and 200 K)">⇄ Compare</button>` : '');
   }
   $('#tabs').addEventListener('click', e => {
     const b = e.target.closest('.tab'); if (!b) return;
     state.tab = b.dataset.tab;
     renderTabs(); renderPanel();
+    if (window.XtalCompare && window.XtalCompare.tabChanged) window.XtalCompare.tabChanged();
   });
 
   function symCell(aru) {
@@ -398,8 +401,8 @@
     ]
   };
 
-  function filtered(tab) {
-    const m = state.model; if (!m) return [];
+  function filtered(tab, model) {
+    const m = model || state.model; if (!m) return [];
     const F = state.filters[tab];
     let rows = (TABS.find(t => t.id === tab) || { rows: () => [] }).rows(m) || [];
     if (tab === 'hb') {
@@ -503,6 +506,12 @@
   });
 
   function renderPanel() {
+    if (state.tab === 'compare') {
+      document.querySelector('.table-actions').hidden = true;
+      $('#filters').hidden = false;
+      window.XtalCompare.render();
+      return;
+    }
     const isStruct = state.tab === 'struct';
     document.querySelector('.table-actions').hidden = isStruct;
     if (isStruct) { $('#filters').hidden = true; renderStruct(); return; }
@@ -511,6 +520,7 @@
 
   function renderTable() {
     const t = state.tab;
+    if (t === 'compare') { if (window.XtalCompare) window.XtalCompare.refresh(); return; }
     if (!state.model || t === 'struct') return;
     const cols = COLS[t], rows = filtered(t);
     const nSel = state.sel.length;
@@ -539,6 +549,7 @@
   function update(fitAll) { rebuild(fitAll); renderTable(); renderDetail(); }
 
   $('#tableWrap').addEventListener('click', e => {
+    if (state.tab === 'compare') return;   // handled by compare.js
     if (e.target.closest('[data-reset]')) {
       state.filters[state.tab] = clone(DEFAULT_FILTERS[state.tab]);
       renderTabs(); renderPanel(); return;
@@ -572,6 +583,7 @@
 
   /* Keyboard: ↑/↓ walk through the table, Esc clears the selection */
   function moveSel(d) {
+    if (state.tab === 'compare') { if (window.XtalCompare) window.XtalCompare.move(d); return; }
     if (state.tab === 'struct') return;
     const rows = filtered(state.tab); if (!rows.length) return;
     const cur = state.lastId || state.sel[state.sel.length - 1];
@@ -621,6 +633,7 @@
   function renderDetail() {
     const box = $('#detail');
     if (!state.model) return;
+    if (state.tab === 'compare') return;   // compare.js writes its own detail
     const id = state.lastId || (state.sel.length === 1 ? state.sel[0] : null);
     if (!state.sel.length) { box.innerHTML = '<span class="muted">Click a row to show the interaction in the model. Ctrl/⌘-click or Shift-click selects several; ↑/↓ walk through the list.</span>'; return; }
     if (!id) { box.innerHTML = `<span class="muted">${state.sel.length} interactions selected.</span>`; return; }
@@ -742,11 +755,9 @@
     return roman(G.ops.get(op));
   }
 
-  function rebuild(fitAll) {
-    const m = state.model; if (!m) return;
-    const o = state.opts;
-    viewer.opts.style = o.style; viewer.opts.fog = o.fog;
-    viewer.opts.ghostFade = o.colors === 'element' ? 0.42 : 0.15;   // coloured copies stay recognisable
+  /* Scene of the current model, selection and options (no drawing) */
+  function buildScene() {
+    const m = state.model, o = state.opts;
     const G = { inst: [], dashes: [], rings: [], markers: [], hl: new Map(), focus: [], ops: new Map() };
     state.sel.forEach(id => geometry(id, G));
     state.codes = G.ops;
@@ -804,12 +815,35 @@
     }
 
     const legend = [...G.ops.entries()].map(([op, n]) => ({ code: roman(n), text: prettySym(P.aruText(m, op)) + '   [' + op + ']', color: o.colors === 'symmetry' ? symColor(n) : null }));
-    viewer.setScene({ atoms, bonds, dashes: G.dashes, rings: G.rings, markers: G.markers, lines, legend });
+    return { scene: { atoms, bonds, dashes: G.dashes, rings: G.rings, markers: G.markers, lines, legend }, G, atoms };
+  }
+
+  function rebuild(fitAll) {
+    const m = state.model; if (!m) return;
+    const o = state.opts;
+    viewer.opts.style = o.style; viewer.opts.fog = o.fog;
+    viewer.opts.ghostFade = o.colors === 'element' ? 0.42 : 0.15;   // coloured copies stay recognisable
+    const { scene, G, atoms } = buildScene();
+    viewer.setScene(scene);
     if (window.AtomStyle) window.AtomStyle.sync();   // element list / active style of the atom style panel
+    if (window.XtalCompare && window.XtalCompare.afterRebuild) window.XtalCompare.afterRebuild();   // 2nd structure (side by side / overlay)
 
     if (fitAll === 'keep') return;   // display options only: keep zoom, centre and orientation
     if (fitAll) viewer.fit(atoms.filter(a => !a.ghost).map(a => a.p), false);
     else if (state.sel.length && o.autoFit && G.focus.length) viewer.fit(G.focus.filter(Boolean), true, 6);
+  }
+
+  /* Scene of another loaded file with its own selection (comparison): the state is switched
+     to that file only while the scene is built, then everything is restored. */
+  function sceneOf(idx, sel) {
+    const keep = { cur: state.cur, model: state.model, sel: state.sel, lastId: state.lastId, codes: state.codes };
+    try {
+      state.cur = idx; state.model = state.files[idx].model; prepModel(state.model);
+      state.sel = sel || []; state.lastId = null;
+      return buildScene();
+    } finally {
+      state.cur = keep.cur; state.model = keep.model; state.sel = keep.sel; state.lastId = keep.lastId; state.codes = keep.codes;
+    }
   }
 
   /* ================= Toolbar ================= */
@@ -863,6 +897,13 @@
   viewer.onHover = (h, e) => {
     if (!h) { tip.hidden = true; return; }
     const a = h.atom;
+    if (a.ovl) {   // atom of the second structure (comparison overlay / side by side)
+      tip.innerHTML = `<b>${esc(a.label)}${a.labelSup ? `<sup>${a.labelSup}</sup>` : ''}</b> · ${esc(a.el)} · <span class="muted">${esc(a.ovl)}</span>`;
+      tip.hidden = false;
+      const bx0 = e.target.getBoundingClientRect();
+      tip.style.left = (e.clientX - bx0.left + 14) + 'px'; tip.style.top = (e.clientY - bx0.top + 14) + 'px';
+      return;
+    }
     const sym = a.op === '1555' ? 'x, y, z' : (a.labelSup ? a.labelSup + ': ' : '') + prettySym(P.aruText(state.model, a.op)) + ' [' + a.op + ']';
     tip.innerHTML = `<b>${esc(a.label)}${a.labelSup ? `<sup>${a.labelSup}</sup>` : ''}</b> · ${esc(a.el)} · Residue ${a.res}${a.src.dis ? ' · disorder ' + esc(a.src.dis) + ' (SOF ' + esc(a.src.sof) + ')' : ''}<br><span class="muted">${esc(sym)}</span>`;
     tip.hidden = false;
@@ -979,7 +1020,7 @@
     state, viewer, P, TABS, COLS, COL, filtered, findItem, cgRows, symText, prettySym, roman, opOf, esc, download, isIntra,
     currentFile: () => state.files[state.cur],
     baseName: () => state.cur >= 0 ? state.files[state.cur].name.replace(/\.(cif|lis|txt)$/i, '') : 'xtalcontacts',
-    sessionData, restoreSession, rebuild,
+    sessionData, restoreSession, rebuild, selectFile, sceneOf, prepModel, renderTabs, renderPanel,
     loadText: (text, name) => { state.files.push({ name, text, model: computeModel(text, name) }); selectFile(state.files.length - 1); }
   };
 })();

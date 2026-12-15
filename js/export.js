@@ -173,6 +173,14 @@
     const tdS = (i, last) => inline ? ` style="${font}padding:2pt 7pt;text-align:${i ? 'center' : 'left'};white-space:nowrap${last ? ';border-bottom:1.5pt solid #000' : ''}"` : (i ? ' class="num"' : '');
     const cell = c => typeof c === 'object' ? esc(c.t) + (c.sup ? `<sup>${c.sup}</sup>` : '') : esc(c);
     let h = `<p class="cap"${inline ? ` style="${font}margin:0 0 4pt"` : ''}>${esc(d.caption)}</p>`;
+    if (d.groups) {
+      // two header rows: groups (colspan, or rowspan 2 for single columns) above the sub-headers
+      const gS = (g, i) => inline ? ` style="${font}font-weight:bold;padding:2pt 7pt;border-top:1.5pt solid #000;${g.rowspan ? 'border-bottom:.75pt solid #000;' : 'border-bottom:.5pt solid #000;'}text-align:${i ? 'center' : 'left'};white-space:nowrap"` : ` class="${i ? 'num ' : ''}${g.rowspan ? '' : 'grp'}"`;
+      const sS = inline ? ` style="${font}font-weight:bold;padding:2pt 7pt;border-bottom:.75pt solid #000;text-align:center;white-space:nowrap"` : ' class="num sub"';
+      h += `<table${inline ? ' style="border-collapse:collapse"' : ''}><thead><tr>` +
+        d.groups.map((g, i) => `<th${gS(g, i)}${g.rowspan ? ' rowspan="2"' : ` colspan="${g.span}"`}>${esc(g.t)}</th>`).join('') + '</tr><tr>' +
+        d.head.map(t => `<th${sS}>${esc(t)}</th>`).join('') + '</tr></thead><tbody>';
+    } else
     h += `<table${inline ? ' style="border-collapse:collapse"' : ''}><thead><tr>` + d.head.map((t, i) => `<th${i ? thS : thS0}${!inline && i ? ' class="num"' : ''}>${esc(t)}</th>`).join('') + '</tr></thead><tbody>';
     d.body.forEach((r, k) => { h += '<tr>' + r.map((c, i) => `<td${tdS(i, k === d.body.length - 1)}>${cell(c)}</td>`).join('') + '</tr>'; });
     h += '</tbody></table>';
@@ -182,14 +190,15 @@
   function toMarkdown(d) {
     const sup = c => typeof c === 'object' && c.sup ? (ex.mdSup === 'pandoc' ? `^${c.sup}^` : `<sup>${c.sup}</sup>`) : '';
     const cell = c => String(cellText(c)).replace(/\|/g, '\\|') + sup(c);
-    const lines = [`**${d.caption}**`, '', '| ' + d.head.join(' | ') + ' |', '|' + d.head.map((_, i) => i ? ':---:' : ':---').join('|') + '|'];
+    const H = d.headFlat || d.head;
+    const lines = [`**${d.caption}**`, '', '| ' + H.join(' | ') + ' |', '|' + H.map((_, i) => i ? ':---:' : ':---').join('|') + '|'];
     d.body.forEach(r => lines.push('| ' + r.map(cell).join(' | ') + ' |'));
     if (d.notes.length) { lines.push(''); d.notes.forEach(n => lines.push(n, '')); }
     return lines.join('\n').trim() + '\n';
   }
   function toPlain(d) {
     const cell = c => cellText(c) + (typeof c === 'object' && c.sup ? '^' + c.sup : '');
-    return [d.caption, d.head.join('\t')].concat(d.body.map(r => r.map(cell).join('\t'))).concat(d.notes).join('\n');
+    return [d.caption, (d.headFlat || d.head).join('\t')].concat(d.body.map(r => r.map(cell).join('\t'))).concat(d.notes).join('\n');
   }
 
   /* ---------- CIF loops ---------- */
@@ -247,7 +256,7 @@
   function open(kind) {
     if (!A.state.model) return;
     if (kind) ex.kind = kind;
-    ex.tab = A.state.tab === 'struct' ? 'hb' : A.state.tab;
+    ex.tab = A.state.tab === 'struct' || A.state.tab === 'compare' ? 'hb' : A.state.tab;
     renderAll();
     dlg.showModal();
   }
@@ -425,7 +434,7 @@
     const s = getSelection(); s.removeAllRanges(); s.addRange(r);
     const ok = document.execCommand('copy');
     s.removeAllRanges(); ta.remove();
-    msg(ok ? 'Copied to the clipboard.' : 'Copying is blocked here – use the download instead.', ok);
+    (msgHook || msg)(ok ? 'Copied to the clipboard.' : 'Copying is blocked here – use the download instead.', ok);
   }
   function printDoc(d, report) {
     let img = '', body;
@@ -450,6 +459,10 @@
         img = `<figure><img src="${c.toDataURL('image/png')}" alt=""><figcaption>Figure: ${esc(A.baseName())} – current view in XtalContacts.</figcaption></figure>`;
       }
     }
+    printBody(body + img, A.baseName() + ' – ' + (report ? 'Report' : tabName(ex.tab)));
+  }
+  /* Print an HTML body (paper tables, figures) via a hidden iframe – used by the dialog and the comparison */
+  function printBody(body, title) {
     const css = `@page{size:A4;margin:20mm}body{margin:0;font:11pt/1.45 'Times New Roman',Times,serif;color:#000}
       .cap{margin:0 0 6pt}table{border-collapse:collapse}th,td{padding:2.5pt 9pt;white-space:nowrap;text-align:center}
       th:first-child,td:first-child{text-align:left}thead th{border-top:1.5pt solid #000;border-bottom:.75pt solid #000;font-weight:bold}
@@ -457,14 +470,15 @@
       figure{margin:18pt 0 24pt;break-inside:avoid}figure img{max-width:100%;max-height:150mm}figcaption{font-size:9.5pt;margin-top:4pt}
       .src{margin-top:16pt;font:8pt system-ui,sans-serif;color:#777}
       table.head{margin:0 0 16pt}table.head td{border:0!important;padding:0 12pt 1.5pt 0;text-align:left;white-space:normal}table.head td:first-child{font-weight:bold;white-space:nowrap}
-      section{margin:0 0 20pt}section .cap{break-after:avoid}`;
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(A.baseName())} – ${esc(report ? 'Report' : tabName(ex.tab))}</title><style>${css}</style></head><body>${body}${img}<div class="src">XtalContacts · ${esc(A.currentFile().name)} · ${new Date().toISOString().slice(0, 10)} · geometry computed with PLATON's criteria (A. L. Spek, Acta Cryst. 2009, D65, 148; 2020, E76, 1)</div></body></html>`;
+      section{margin:0 0 20pt}section .cap{break-after:avoid}
+      thead th.grp{border-bottom:.5pt solid #000}thead th.sub{border-top:0}`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css}</style></head><body>${body}<div class="src">XtalContacts · ${esc(A.currentFile().name)} · ${new Date().toISOString().slice(0, 10)} · geometry computed with PLATON's criteria (A. L. Spek, Acta Cryst. 2009, D65, 148; 2020, E76, 1)</div></body></html>`;
     const fr = document.createElement('iframe');
     fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
     document.body.appendChild(fr);
     fr.onload = () => {
       setTimeout(() => {
-        try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { msg('Printing is blocked here – use Markdown or Word instead.', false); }
+        try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (e) { (msgHook || msg)('Printing is blocked here – use Markdown or Word instead.', false); }
         setTimeout(() => fr.remove(), 60000);
       }, 50);
     };
@@ -522,5 +536,19 @@
     }
   }
 
-  window.XtalExport = { open, paperData: (tab, rows) => { ex.tab = tab; return paperData(tab, rows); }, toMarkdown, toHTML, cifLoop: (tab, rows) => cifLoop(tab, rows), siteSymmetry, settings: ex, reportData, reportMarkdown };
+  /* Helpers for other modules (comparison): copy a paper table for Word, copy text, print */
+  let msgHook = null;
+  async function copyWord(d, say) {
+    const html = `<html><head><meta charset="utf-8"></head><body>${toHTML(d, true)}</body></html>`;
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([toPlain(d)], { type: 'text/plain' }) })]);
+      say('Formatted table copied – paste it into Word.');
+    } catch (err) { msgHook = say; fallbackCopy(null, toHTML(d, true)); msgHook = null; }
+  }
+  async function copyPlain(t, say) {
+    try { await navigator.clipboard.writeText(t); say('Copied to the clipboard.'); }
+    catch (e) { msgHook = say; fallbackCopy(t); msgHook = null; }
+  }
+
+  window.XtalExport = { open, paperData: (tab, rows) => { ex.tab = tab; return paperData(tab, rows); }, toMarkdown, toHTML, cifLoop: (tab, rows) => cifLoop(tab, rows), siteSymmetry, settings: ex, reportData, reportMarkdown, printBody: (b, t) => printBody(b, t), copyWord, copyPlain };
 })();
