@@ -454,9 +454,111 @@
     const res = mA.atomByLabel[ref] ? mA.atomByLabel[ref].res : null, labs = pairs;
     // whole B scene: T of the reference atom (same molecule), then the rigid fit
     const f = p => { const q = mv(fit.R, sym(p)); return [q[0] + fit.t[0], q[1] + fit.t[1], q[2] + fit.t[2]]; };
-    return { f, rmsd: fit.rmsd, ref, n: labs.length, res };
+    return { f, rmsd: fit.rmsd, ref, n: labs.length, res, fit };
   }
 
-  global.CompareCore = { fitRigid, frameBtoA, check, pair, TYPES, LIMITS, opText, aruOf, opOfAru, isIdent, inverse, compose, cellVolume };
+  /* ---------- 5. intramolecular geometry: bonds and angles ----------
+     Bonds are those of each model (model.bonds, within the completed molecules), matched by the
+     labels of their atoms; angles are formed by two bonds at a common centre. Values with s.u.
+     (PLA053) from InterCalc.geomOf; if the other structure has the atoms but no such bond
+     (e.g. just beyond the bond limit), its value is still given and marked as not bonded. */
+  const IC = () => global.InterCalc;
+  function geomList(m, kind) {
+    const key = '_geom_' + kind;
+    if (m[key]) return m[key];
+    const nb = m.atoms.map(() => []);
+    m.bonds.forEach(b => { nb[b.a].push(b.b); nb[b.b].push(b.a); });
+    const out = new Map();
+    if (kind === 'bond') {
+      m.bonds.forEach(b => {
+        const A = m.atoms[b.a], B = m.atoms[b.b];
+        const [P, Q] = A.label < B.label ? [A, B] : [B, A];
+        out.set(P.label + '|' + Q.label, [P, Q]);
+      });
+    } else {
+      m.atoms.forEach((J, j) => {
+        const L = nb[j];
+        for (let x = 0; x < L.length; x++) for (let y = x + 1; y < L.length; y++) {
+          let I = m.atoms[L[x]], K = m.atoms[L[y]];
+          if (I.label > K.label) [I, K] = [K, I];
+          out.set(I.label + '|' + J.label + '|' + K.label, [I, J, K]);
+        }
+      });
+    }
+    return (m[key] = out);
+  }
+  function geomRows(kind, mA, mB) {
+    const LA = geomList(mA, kind), LB = geomList(mB, kind);
+    const keys = [...LA.keys()].concat([...LB.keys()].filter(k => !LA.has(k)));
+    const val = (m, atoms) => { const g = IC().geomOf(m, atoms); return { v: g.v, su: g.su, s: g.s, calc: false }; };
+    const other = (m, labels) => { const at = labels.map(l => m.atomByLabel[l]); return at.every(Boolean) ? at : null; };
+    const sep = kind === 'bond' ? '–' : '–';
+    return keys.map(key => {
+      const labels = key.split('|');
+      const inA = LA.get(key), inB = LB.get(key);
+      const atA = inA || other(mA, labels), atB = inB || other(mB, labels);
+      const va = atA ? val(mA, atA) : null, vb = atB ? val(mB, atB) : null;
+      const x = { a: va, b: vb, delta: null, sig: null };
+      if (va && vb) {
+        x.delta = vb.v - va.v;
+        if (va.su && vb.su) x.sig = Math.abs(x.delta) / Math.sqrt(va.su * va.su + vb.su * vb.su);
+      }
+      const src = inA || inB;
+      const els = src.map(a => a.el);
+      return {
+        key: kind + ':' + key, type: kind, label: labels.join(sep), atoms: labels,
+        a: atA ? { pass: !!inA, listed: true } : null, b: atB ? { pass: !!inB, listed: true } : null,
+        m: [x], status: inA && inB ? 'both' : inA ? 'A' : 'B', oA: null,
+        els, hasH: els.indexOf('H') >= 0 || els.indexOf('D') >= 0, res: (src[kind === 'bond' ? 0 : 1].res),
+        centre: kind === 'angle' ? labels[1] : null
+      };
+    });
+  }
+  const GEOM = {
+    bond: { metrics: [{ k: 'd', t: 'd', d: 4, sig: true }] },
+    angle: { metrics: [{ k: 'a', t: 'Angle', d: 2, sig: true }] }
+  };
+
+  /* Shift of every atom of A to the same atom of B after the superposition (frameBtoA) */
+  function shifts(mA, mB, chk, fr) {
+    if (!fr || !fr.fit) return [];
+    const out = [];
+    mA.atoms.forEach(a => {
+      const T = chk.T[a.label], b = mB.atomByLabel[a.label];
+      if (!T || !b) return;
+      const p = mv(fr.fit.R, cart(mB, apply(T, b.frac)));
+      const q = cart(mA, a.frac);
+      out.push({ label: a.label, el: a.el, res: a.res, d: dist([p[0] + fr.fit.t[0], p[1] + fr.fit.t[1], p[2] + fr.fit.t[2]], q), unique: a.unique !== false });
+    });
+    return out;
+  }
+
+  /* Ring centroids of A and B (matched by their ring atoms): shift of the centroid and tilt of the
+     ring plane after the superposition (same transformation as for the atom shifts) */
+  function cgRows(mA, mB, chk, fr) {
+    if (!fr || !fr.fit) return [];
+    const idxB = cgIndex(mB), MBi = inv3(mB.M), out = [];
+    Object.values(mA.cg).forEach(c => {
+      const k = ringKey(mA, c.n);
+      if (!k) return;
+      const nB = idxB[k], cb = nB !== undefined ? mB.cg[nB] : null;
+      const ring = c.ring.atoms, T = chk.T[ring[0]];
+      const row = { key: 'cg:' + k, type: 'cg', label: 'Cg' + c.n, n: c.n, nB, atoms: ring.slice(), ring: ring.join('–'), res: c.res, shift: null, tilt: null, planar: !!c.ring.planar, status: cb ? 'both' : 'A', m: [] };
+      if (cb && T) {
+        const p = mv(fr.fit.R, cart(mB, apply(T, cb.frac)));
+        row.shift = dist([p[0] + fr.fit.t[0], p[1] + fr.fit.t[1], p[2] + fr.fit.t[2]], cart(mA, c.frac));
+        const pA = c.ring.plane, pB = cb.ring.plane;
+        if (pA && pB) {
+          const n = mv(fr.fit.R, mv(mm(mm(mB.M, T.R), MBi), pB.slice(0, 3))), m = pA.slice(0, 3);
+          const cs = Math.abs(n[0] * m[0] + n[1] * m[1] + n[2] * m[2]) / (Math.hypot(...n) * Math.hypot(...m));
+          row.tilt = Math.acos(Math.min(1, cs)) * 180 / Math.PI;
+        }
+      }
+      out.push(row);
+    });
+    return out.sort((x, y) => x.n - y.n);
+  }
+
+  global.CompareCore = { cgRows, geomRows, GEOM, shifts, fitRigid, frameBtoA, check, pair, TYPES, LIMITS, opText, aruOf, opOfAru, isIdent, inverse, compose, cellVolume };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.CompareCore;
 })(typeof window !== 'undefined' ? window : globalThis);

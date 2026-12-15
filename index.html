@@ -21,6 +21,7 @@
     <symbol id="i-theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></symbol>
     <symbol id="i-load" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-gear" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" stroke-width="1.8"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><path d="M7 4 3 8l4 4M3 8h13M17 12l4 4-4 4M21 16H8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.3 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.6 1.8-1.6H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7.5" cy="11" r="1.4" fill="currentColor"/><circle cx="10" cy="7" r="1.4" fill="currentColor"/><circle cx="14.5" cy="7" r="1.4" fill="currentColor"/></symbol>
     <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.7M4 4v5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-clear" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-8 0 1 13h8l1-13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
@@ -36,6 +37,7 @@
       <input type="file" id="fileInput" accept=".cif,.CIF,.lis,.LIS,.txt,.json" multiple hidden>
     </label>
     <nav id="fileChips" class="chips" aria-label="Loaded files"></nav>
+    <button class="btn ghost" id="btnCompare" disabled title="Compare two loaded structures (e.g. one compound at 100 K and 200 K)"><svg class="ic"><use href="#i-compare"/></svg><span>Compare</span></button>
     <span class="grow"></span>
     <button class="btn ghost icon" id="btnTheme" title="Theme: follow system"><svg class="ic"><use href="#i-theme"/></svg></button>
     <button class="btn ghost" id="btnSession" title="Save session (data, selection, filters and view) as .xtal.json" disabled><svg class="ic"><use href="#i-save"/></svg><span>Save session</span></button>
@@ -82,6 +84,7 @@
           </div>
         </div>
         <button class="btn sm ghost" id="btnLook" aria-expanded="false" aria-controls="lookPanel" title="Atom colours, radii, bonds and label size"><svg class="ic"><use href="#i-palette"/></svg>Atoms</button>
+        <div class="cmp-tools" id="cmpTools" hidden></div>
       </div>
       <div class="canvas-box">
         <canvas id="cv"></canvas>

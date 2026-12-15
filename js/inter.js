@@ -1091,6 +1091,14 @@
     return [0, 1, 2].map(j => M[j][0] ** 2 * fv[0] + M[j][1] ** 2 * fv[1] + M[j][2] ** 2 * fv[2]);
   }
 
-  global.InterCalc = { fromCif, lsPlane, jacobi3, orderSymops, applyOp, aruCode, elInfo, bondMax, cmpAtoms, PAR };
+  /* Distance (2 atoms) or angle (3 atoms, centre in the middle) with s.u. as PLATON's PLA053;
+     atoms are entries of model.atoms (positions as built). Used by the structure comparison. */
+  function geomOf(model, atoms) {
+    const g = geomSu(model, atoms.map(atomPt));
+    const f = fmtGeom(g);
+    return { v: g.v, su: !g.noEsd && g.sd > 0 ? g.sd : 0, s: f.s, hasH: g.hasH };
+  }
+
+  global.InterCalc = { fromCif, lsPlane, jacobi3, orderSymops, applyOp, aruCode, elInfo, bondMax, cmpAtoms, PAR, geomOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = global.InterCalc;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -14,6 +14,7 @@
     captions: {}, numbering: 'table', includeImg: false,
     // report (all tables): which tables, header block, figures (print / PDF)
     reportTabs: { hb: true, chpi: true, yxpi: true, pipi: true, cnt: false, cg: false }, reportHead: true, figView: false, figTables: false,
+    reportTabsCmp: { hb: true, chpi: true, yxpi: true, pipi: true, cnt: false, cg: true, bond: true, angle: false, shift: false },
     csvSep: ';', imgScale: 2, transparent: false, legend: true
   }, load());
   function load() { try { return JSON.parse(localStorage.getItem(LSK)) || {}; } catch (e) { return {}; } }
@@ -28,12 +29,19 @@
     cg: 'Ring centroids (fractional coordinates)'
   };
   const FIG_NAMES = { hb: 'hydrogen bonds', chpi: 'X–H···π interactions', yxpi: 'Y–X···π interactions', pipi: 'π···π interactions', cnt: 'short contacts', cg: 'ring centroids' };
-  const tabName = id => (A.TABS.find(t => t.id === id) || {}).name || id;
-  const defaultCaption = tab => 'Table 1. ' + TAB_TITLES[tab] + ' for ' + A.baseName() + '.';
+  // compare mode: tables, rows, captions, figures and CSV come from the comparison (compare.js)
+  const CMP = () => window.XtalCompare && window.XtalCompare.active() ? window.XtalCompare : null;
+  const tabName = id => { const X = CMP(); if (X) { const t = X.exportTabs().find(x => x.id === id); if (t) return t.name; } return (A.TABS.find(t => t.id === id) || {}).name || id; };
+  const capKey = tab => (CMP() ? 'cmp:' : '') + tab;
+  const defaultCaption = tab => CMP() ? CMP().caption(tab) : 'Table 1. ' + TAB_TITLES[tab] + ' for ' + A.baseName() + '.';
+  const reportSet = () => CMP() ? ex.reportTabsCmp : ex.reportTabs;
+  const baseName = () => CMP() ? CMP().fileBase() : A.baseName();
+  const imageOf = o => CMP() ? CMP().canvas(o) : A.viewer.renderImage(o);
 
   /* ---------- rows to export ---------- */
   const isReport = () => ex.kind === 'table' && ex.tab === 'report';
   function rowsOf(tab, scope) {
+    if (CMP()) return CMP().exportRows(tab, scope);
     const st = A.state;
     const all = A.filtered(tab);
     const selIn = all.filter(r => st.sel.indexOf(r.id) >= 0);
@@ -43,11 +51,11 @@
   function exportRows() { return rowsOf(ex.tab, ex.scope); }
 
   /* ---------- report: all chosen tables, rows per table by "Auto" ---------- */
-  const REPORT_TABS = () => A.TABS.filter(t => t.id !== 'struct').map(t => t.id);
+  const REPORT_TABS = () => CMP() ? CMP().exportTabs().map(t => t.id) : A.TABS.filter(t => t.id !== 'struct').map(t => t.id);
   function reportData() {
     const parts = [];
     REPORT_TABS().forEach(tab => {
-      if (!ex.reportTabs[tab]) return;
+      if (!reportSet()[tab]) return;
       const R = rowsOf(tab, 'auto');
       if (!R.rows.length) return;
       const d = paperData(tab, R.rows);   // symmetry codes and their footnote per table
@@ -59,6 +67,7 @@
 
   /* Header block: compound, formula, space group (ITA style), cell, T, R, source */
   function headInfo() {
+    if (CMP()) return CMP().headRows();
     const m = A.state.model, c = m.cell || {};
     const sg = m.spaceGroupHM || m.spaceGroup || '';
     const rows = [];
@@ -93,7 +102,8 @@
 
   /* Figure of one table: its exported rows shown in the model, in the current orientation.
      The selection and the view are restored afterwards. */
-  function tableFigure(rows) {
+  function tableFigure(rows, tab) {
+    if (CMP()) return CMP().figure(tab, rows);
     const st = A.state, v = A.viewer;
     const keep = { sel: st.sel.slice(), lastId: st.lastId, R: v.R, center: v.center.slice(), scale: v.scale, pan: v.pan.slice() };
     try {
@@ -118,6 +128,11 @@
   const minus = t => String(t).replace(/-/g, ex.minus);
 
   function paperData(tab, rows) {
+    if (CMP()) {
+      const d = CMP().paper(tab, rows, { strip: ex.strip, minus: ex.minus });
+      if (ex.captions[capKey(tab)]) d.caption = ex.captions[capKey(tab)];
+      return d;
+    }
     const m = A.state.model;
     const codes = new Map();
     if (ex.numbering === 'viewer') A.state.codes.forEach((n, op) => codes.set(op, n));
@@ -245,6 +260,7 @@
 
   /* ---------- CSV (all table columns) ---------- */
   function csvText(tab, rows) {
+    if (CMP()) return CMP().csv(tab, rows, ex.csvSep === 'tab' ? '\t' : ex.csvSep);
     const cols = A.COLS[tab] || [];
     const sep = ex.csvSep === 'tab' ? '\t' : ex.csvSep;
     const q = v => { v = String(v === undefined || v === null ? '' : v); return v.indexOf(sep) >= 0 || /["\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
@@ -256,7 +272,12 @@
   function open(kind) {
     if (!A.state.model) return;
     if (kind) ex.kind = kind;
-    ex.tab = A.state.tab === 'struct' || A.state.tab === 'compare' ? 'hb' : A.state.tab;
+    if (CMP()) {
+      const ids = CMP().exportTabs().map(t => t.id);
+      ex.tab = ids.indexOf(A.state.tab) >= 0 ? A.state.tab : (ids[0] || 'report');
+      if (ex.kind === 'cif') ex.kind = 'table';
+    } else ex.tab = A.state.tab === 'struct' || !A.TABS.some(t => t.id === A.state.tab) ? 'hb' : A.state.tab;
+    const cifBtn = $('#expKind [data-kind="cif"]'); if (cifBtn) cifBtn.hidden = !!CMP();
     renderAll();
     dlg.showModal();
   }
@@ -278,8 +299,8 @@
     renderOpts(); renderPreview();
   }
   function rowScopeHTML() {
-    if (ex.tab === 'report' && ex.kind !== 'table') ex.tab = 'hb';
-    const tabs = A.TABS.filter(t => t.id !== 'struct' && (ex.kind !== 'cif' || t.id === 'hb' || t.id === 'cnt'));
+    const tabs = CMP() ? CMP().exportTabs() : A.TABS.filter(t => t.id !== 'struct' && (ex.kind !== 'cif' || t.id === 'hb' || t.id === 'cnt'));
+    if (ex.tab === 'report' && ex.kind !== 'table') ex.tab = tabs[0] ? tabs[0].id : 'hb';
     const opts = tabs.map(t => [t.id, t.name]).concat(ex.kind === 'table' ? [['report', 'Report (all tables)']] : []);
     if (isReport()) return reportScopeHTML(opts);
     const R = exportRows();
@@ -292,10 +313,10 @@
     let n = 0;
     const list = REPORT_TABS().map(tab => {
       const R = rowsOf(tab, 'auto');
-      const on = !!ex.reportTabs[tab] && R.rows.length > 0;
+      const on = !!reportSet()[tab] && R.rows.length > 0;
       if (on) n++;
       const what = !R.nAll ? 'no rows' : R.useSel ? `${R.nSel} selected` : `all ${R.nAll} filtered`;
-      return `<label class="sw rep-tab${R.nAll ? '' : ' off'}"><input type="checkbox" data-rt="${tab}" ${ex.reportTabs[tab] ? 'checked' : ''} ${R.nAll ? '' : 'disabled'}><i></i>
+      return `<label class="sw rep-tab${R.nAll ? '' : ' off'}"><input type="checkbox" data-rt="${tab}" ${reportSet()[tab] ? 'checked' : ''} ${R.nAll ? '' : 'disabled'}><i></i>
         <span>${esc(tabName(tab))}</span><span class="muted">${what}</span>${on ? `<span class="tno">Table ${n}</span>` : ''}</label>`;
     }).join('');
     const caps = reportData().parts.map(p => `<div class="row"><label class="muted">${esc(p.d.caption.match(/^Table \d+/) ? p.d.caption.match(/^Table \d+/)[0] : tabName(p.tab))}</label><textarea rows="2" data-x="caption" data-tab="${p.tab}">${esc(p.d.caption)}</textarea></div>`).join('');
@@ -304,11 +325,11 @@
       <div class="row rep-list">${list}
       <div class="note">Rows per table: the selected rows of that table, or – if none are selected there – all rows that pass its filters. Tables are numbered in this order; each has its own symmetry codes (I, II …) and footnotes.</div></div>
       ${swx('reportHead', ex.reportHead, 'Header block')}
-      <div class="note">Compound, formula, space group, cell, T, R and source above the tables.</div>
+      <div class="note">${CMP() ? 'Both structures (names, temperatures), space group, both cells, R, superposition and source' : 'Compound, formula, space group, cell, T, R and source'} above the tables.</div>
       <div class="row"><h5>Figures <span class="muted">(print / PDF)</span></h5></div>
       ${swx('figTables', ex.figTables, 'One figure per table')}
       ${swx('figView', ex.figView, 'Current view')}
-      <div class="note">A table figure shows that table's rows in the model, in the current orientation, with its symmetry legend. The current view comes last, exactly as shown.</div>
+      <div class="note">A table figure shows that table's rows in the model${CMP() ? ' (side by side: both structures)' : ''}, in the current orientation, with its symmetry legend. The current view comes last, exactly as shown.</div>
       ${caps ? `<div class="row"><h5>Captions</h5></div>${caps}` : ''}`;
   }
   function renderOpts() {
@@ -325,9 +346,9 @@
     } else if (ex.kind === 'table') {
       h += rowScopeHTML();
       h += `<div class="row"><h5>Table</h5></div>
-        <div class="row"><label class="muted">Caption</label><textarea rows="3" data-x="caption">${esc(ex.captions[ex.tab] || defaultCaption(ex.tab))}</textarea></div>
+        <div class="row"><label class="muted">Caption</label><textarea rows="3" data-x="caption">${esc(ex.captions[capKey(ex.tab)] || defaultCaption(ex.tab))}</textarea></div>
         ${swx('strip', ex.strip, 'drop s.u. (values in parentheses)')}
-        <div class="row"><label class="muted">Symmetry codes</label>${sel('numbering', [['table', 'I, II, III … in table order'], ['viewer', 'as in the viewer legend']], ex.numbering)}</div>
+        ${CMP() ? '' : `<div class="row"><label class="muted">Symmetry codes</label>${sel('numbering', [['table', 'I, II, III … in table order'], ['viewer', 'as in the viewer legend']], ex.numbering)}</div>`}
         <div class="row"><label class="muted">Minus sign in codes</label>${seg('minus', [['–', '1–x'], ['−', '1−x'], ['-', '1-x']], ex.minus)}</div>
         <div class="row"><h5>Output</h5></div>
         <div class="row"><label class="muted">Preview</label>${seg('preview', [['paper', 'Formatted'], ['md', 'Markdown']], ex.preview)}</div>
@@ -342,14 +363,14 @@
       const v = A.viewer;
       h += `<div class="row"><h5>Image</h5></div>
         <div class="row"><label class="muted">Resolution</label>${seg('imgScale', [[1, '1×'], [2, '2×'], [3, '3×'], [4, '4×']], ex.imgScale)}
-        <div class="note">${Math.round(v.w * ex.imgScale)} × ${Math.round(v.h * ex.imgScale)} px – the current view at ${ex.imgScale}× pixel density. Resize the viewer to change the aspect ratio.</div></div>
+        <div class="note">${Math.round(v.w * ex.imgScale) * (v.linked ? 2 : 1)} × ${Math.round(v.h * ex.imgScale)} px – the current view${v.linked ? ' (both structures side by side)' : ''} at ${ex.imgScale}× pixel density. Resize the viewer to change the aspect ratio.</div></div>
         ${swx('transparent', ex.transparent, 'transparent background')}
         ${swx('legend', ex.legend, 'symmetry-code legend')}
         <div class="note">Tip: with a transparent background, choose the light theme first so that labels and the cell stay dark.</div>`;
     } else if (ex.kind === 'csv') {
       h += rowScopeHTML();
       h += `<div class="row"><label class="muted">Separator</label>${seg('csvSep', [[';', 'Semicolon'], [',', 'Comma'], ['tab', 'Tab']], ex.csvSep)}</div>
-        <div class="note">All columns of the table as shown in the app, UTF-8 with BOM (opens directly in Excel).</div>`;
+        <div class="note">${CMP() ? 'Values of both structures, Δ and Δ/σ' : 'All columns of the table as shown in the app'}, UTF-8 with BOM (opens directly in Excel).</div>`;
     }
     $('#expOpts').innerHTML = h;
     renderActions();
@@ -366,7 +387,7 @@
   function renderPreview() {
     const box = $('#expPreview');
     if (ex.kind === 'image') {
-      const c = A.viewer.renderImage({ scale: 1, transparent: ex.transparent, legend: ex.legend });
+      const c = imageOf({ scale: 1, transparent: ex.transparent, legend: ex.legend });
       box.innerHTML = `<div class="imgbox"><img alt="Preview" draggable="false" src="${c.toDataURL('image/png')}"></div>`;
       return;
     }
@@ -403,9 +424,9 @@
 
   $('#expOpts').addEventListener('input', e => {
     const el = e.target;
-    if (el.dataset.rt) { ex.reportTabs[el.dataset.rt] = el.checked; save(); renderOpts(); renderPreview(); return; }
+    if (el.dataset.rt) { reportSet()[el.dataset.rt] = el.checked; save(); renderOpts(); renderPreview(); return; }
     const k = el.dataset.x; if (!k) return;
-    if (k === 'caption') { ex.captions[el.dataset.tab || ex.tab] = el.value; save(); renderPreview(); return; }
+    if (k === 'caption') { ex.captions[capKey(el.dataset.tab || ex.tab)] = el.value; save(); renderPreview(); return; }
     ex[k] = el.type === 'checkbox' ? el.checked : el.value;
     save();
     if (k === 'tab' || (isReport() && el.type === 'checkbox')) renderOpts();
@@ -419,7 +440,7 @@
   });
 
   /* ---------- actions ---------- */
-  const fname = ext => A.baseName() + (ex.kind === 'image' ? '' : '_' + ex.tab) + ext;   // '_report' for the report
+  const fname = ext => baseName() + (ex.kind === 'image' ? '' : '_' + ex.tab) + ext;   // '_report' for the report
   function msg(t, ok) { const m = $('#expMsg'); if (!m) return; m.textContent = t; m.style.color = ok === false ? 'var(--danger)' : ''; clearTimeout(msg._t); msg._t = setTimeout(() => { m.textContent = ''; }, 3500); }
   async function copyText(t) {
     try { await navigator.clipboard.writeText(t); msg('Copied to the clipboard.'); }
@@ -445,21 +466,22 @@
         body += `<section>${toHTML(p.d, false)}</section>`;
         if (ex.figTables) {
           const tno = (p.d.caption.match(/^Table (\d+)/) || [])[1];
-          body += `<figure><img src="${tableFigure(p.rows)}" alt=""><figcaption>Figure ${++f}. ${esc(A.baseName())} – ${esc(FIG_NAMES[p.tab] || tabName(p.tab))}${tno ? ' (Table ' + tno + ')' : ''}; ${p.useSel ? 'selected' : 'all listed'} interactions. Symmetry codes in the figure legend.</figcaption></figure>`;
+          const fn = CMP() ? CMP().figName(p.tab) : (FIG_NAMES[p.tab] || tabName(p.tab));
+          body += `<figure><img src="${tableFigure(p.rows, p.tab)}" alt=""><figcaption>Figure ${++f}. ${esc(baseName().replace(/_vs_/, ' and '))} – ${esc(fn)}${tno ? ' (Table ' + tno + ')' : ''}; ${p.useSel ? 'selected' : 'all listed'} rows. Symmetry codes in the figure legend.</figcaption></figure>`;
         }
       });
       if (ex.figView) {
-        const c = A.viewer.renderImage({ scale: 3, transparent: false, legend: true });
-        body += `<figure><img src="${c.toDataURL('image/png')}" alt=""><figcaption>Figure ${++f}. ${esc(A.baseName())} – current view in XtalContacts.</figcaption></figure>`;
+        const c = imageOf({ scale: CMP() ? 2 : 3, transparent: false, legend: true });
+        body += `<figure><img src="${c.toDataURL('image/png')}" alt=""><figcaption>Figure ${++f}. ${esc(baseName().replace(/_vs_/, ' and '))} – current view in XtalContacts.</figcaption></figure>`;
       }
     } else {
       body = toHTML(d, false);
       if (ex.includeImg) {
-        const c = A.viewer.renderImage({ scale: 3, transparent: false, legend: true });
+        const c = imageOf({ scale: CMP() ? 2 : 3, transparent: false, legend: true });
         img = `<figure><img src="${c.toDataURL('image/png')}" alt=""><figcaption>Figure: ${esc(A.baseName())} – current view in XtalContacts.</figcaption></figure>`;
       }
     }
-    printBody(body + img, A.baseName() + ' – ' + (report ? 'Report' : tabName(ex.tab)));
+    printBody(body + img, baseName() + ' – ' + (report ? 'Report' : tabName(ex.tab)));
   }
   /* Print an HTML body (paper tables, figures) via a hidden iframe – used by the dialog and the comparison */
   function printBody(body, title) {
@@ -490,7 +512,7 @@
     if (isReport()) { reportAction(act); return; }
     const { rows } = exportRows();
     if (act === 'png' || act === 'copyimg') {
-      const c = A.viewer.renderImage({ scale: ex.imgScale, transparent: ex.transparent, legend: ex.legend });
+      const c = imageOf({ scale: ex.imgScale, transparent: ex.transparent, legend: ex.legend });
       c.toBlob(async blob => {
         if (act === 'png') { A.download(blob, fname('.png')); msg('PNG saved.'); return; }
         try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]); msg('Image copied to the clipboard.'); }

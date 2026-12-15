@@ -122,24 +122,34 @@
     if (state.files[firstIdx]) selectFile(firstIdx);
   }
 
+  const cmpOn = () => !!(window.XtalCompare && window.XtalCompare.active());
   function renderChips() {
+    const mark = i => window.XtalCompare ? window.XtalCompare.chipMark(i) : null;
     $('#fileChips').innerHTML = state.files.map((f, i) => `
-      <span class="chip ${i === state.cur ? 'on' : ''}" data-i="${i}" title="${esc(f.name)}${f.model.source === 'cif' ? ' – computed from CIF' : ' – read from PLATON listing'}">
-        <span class="kind">${f.model.source}</span><span class="nm">${esc(f.name.replace(/\.(cif|lis|txt)$/i, ''))}</span>
+      <span class="chip ${i === state.cur ? 'on' : ''} ${mark(i) === 'off' ? 'dim' : ''}" data-i="${i}" title="${esc(f.name)}${f.model.source === 'cif' ? ' – computed from CIF' : ' – read from PLATON listing'}${mark(i) === 'off' ? ' (not part of the comparison)' : ''}">
+        ${mark(i) === 'A' || mark(i) === 'B' ? `<span class="ab">${mark(i)}</span>` : ''}<span class="kind">${f.model.source}</span><span class="nm">${esc(f.name.replace(/\.(cif|lis|txt)$/i, ''))}</span>
         <button class="x" data-close="${i}" title="Close ${esc(f.name)}"><svg class="ic"><use href="#i-x"/></svg></button>
       </span>`).join('');
+    const bc = $('#btnCompare');
+    bc.disabled = state.files.length < 2 || !window.XtalCompare;
+    bc.classList.toggle('on', cmpOn());
+    bc.querySelector('span').textContent = cmpOn() ? 'Exit compare' : 'Compare';
   }
   $('#fileChips').addEventListener('click', e => {
     const x = e.target.closest('[data-close]');
     if (x) { closeFile(+x.dataset.close); return; }
     const c = e.target.closest('.chip');
-    if (c && +c.dataset.i !== state.cur) selectFile(+c.dataset.i);
+    if (!c || +c.dataset.i === state.cur) return;
+    if (cmpOn() && window.XtalCompare.chipMark(+c.dataset.i) === 'off') return;   // only A and B in compare mode
+    selectFile(+c.dataset.i);
   });
+  $('#btnCompare').addEventListener('click', () => { if (window.XtalCompare) window.XtalCompare.toggle(); });
   function closeFile(i) {
+    if (window.XtalCompare) window.XtalCompare.fileClosing(i);
     state.files.splice(i, 1);
     if (!state.files.length) { state.cur = -1; showEmpty(); renderChips(); return; }
     if (i === state.cur) selectFile(Math.min(i, state.files.length - 1));
-    else { if (i < state.cur) state.cur--; renderChips(); renderTabs(); if (state.tab === 'compare' || state.files.length < 2) renderPanel(); }
+    else { if (i < state.cur) state.cur--; renderChips(); renderInfo(); renderTabs(); renderPanel(); rebuild('keep'); }
   }
   function showEmpty() {
     state.model = null; state.sel = []; state.lastId = null;
@@ -238,6 +248,9 @@
   function renderInfo() {
     const m = state.model, c = m.cell || {};
     const el = $('#crystalInfo');
+    if (!m) return;
+    if (cmpOn()) { window.XtalCompare.renderBar(el); return; }
+    el.classList.remove('cmp-bar');
     el.hidden = false;
     el.innerHTML = [
       `<span><b>${esc(m.name || m.fileName)}</b></span>`,
@@ -295,17 +308,24 @@
   }
 
   function renderTabs() {
-    const canCompare = state.files.length >= 2 && !!window.XtalCompare;
-    if (state.tab === 'compare' && !canCompare) state.tab = 'hb';
+    if (cmpOn()) {
+      $('#tabs').innerHTML = window.XtalCompare.tabs().map(t => {
+        const n = t.n === null ? '' : `<span class="n ${t.n ? '' : 'zero'}">${t.n}</span>`;
+        const dot = COL[t.id] ? `<span class="dot" style="background:${COL[t.id]}"></span>` : '';
+        return `<button class="tab ${state.tab === t.id ? 'active' : ''} ${t.extra ? 'tab-x' : ''}" data-tab="${t.id}" ${t.enabled ? '' : 'disabled'}>${dot}${t.name}${n}</button>`;
+      }).join('');
+      return;
+    }
+    if (!TABS.some(t => t.id === state.tab)) state.tab = 'hb';
     $('#tabs').innerHTML = TABS.map(t => {
       const k = t.id === 'struct' ? -1 : filtered(t.id).length;
       const n = k < 0 ? '' : `<span class="n ${k ? '' : 'zero'}">${k}</span>`;
       const dot = COL[t.id] ? `<span class="dot" style="background:${COL[t.id]}"></span>` : '';
       return `<button class="tab ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}">${dot}${t.name}${n}</button>`;
-    }).join('') + (canCompare ? `<button class="tab tab-cmp ${state.tab === 'compare' ? 'active' : ''}" data-tab="compare" title="Compare two loaded structures (e.g. 100 K and 200 K)">⇄ Compare</button>` : '');
+    }).join('');
   }
   $('#tabs').addEventListener('click', e => {
-    const b = e.target.closest('.tab'); if (!b) return;
+    const b = e.target.closest('.tab'); if (!b || b.disabled) return;
     state.tab = b.dataset.tab;
     renderTabs(); renderPanel();
     if (window.XtalCompare && window.XtalCompare.tabChanged) window.XtalCompare.tabChanged();
@@ -481,6 +501,7 @@
     if (t === 'hb' && !m.dha && m.noClassicHB) h += `<div class="crit">No classic hydrogen bonds found – only C–H···A contacts are listed.</div>`;
     $('#filters').innerHTML = h;
     $('#filters').hidden = !h;
+    if (cmpOn()) window.XtalCompare.afterFilters();   // compare mode: Show / σ / Plot row
   }
   $('#filters').addEventListener('input', e => {
     const el = e.target, k = el.dataset.f; if (!k) return;
@@ -506,12 +527,7 @@
   });
 
   function renderPanel() {
-    if (state.tab === 'compare') {
-      document.querySelector('.table-actions').hidden = true;
-      $('#filters').hidden = false;
-      window.XtalCompare.render();
-      return;
-    }
+    if (cmpOn() && state.tab !== 'struct') { window.XtalCompare.renderPanel(); return; }
     const isStruct = state.tab === 'struct';
     document.querySelector('.table-actions').hidden = isStruct;
     if (isStruct) { $('#filters').hidden = true; renderStruct(); return; }
@@ -520,7 +536,7 @@
 
   function renderTable() {
     const t = state.tab;
-    if (t === 'compare') { if (window.XtalCompare) window.XtalCompare.refresh(); return; }
+    if (cmpOn() && t !== 'struct') { window.XtalCompare.renderTable(); return; }
     if (!state.model || t === 'struct') return;
     const cols = COLS[t], rows = filtered(t);
     const nSel = state.sel.length;
@@ -549,7 +565,7 @@
   function update(fitAll) { rebuild(fitAll); renderTable(); renderDetail(); }
 
   $('#tableWrap').addEventListener('click', e => {
-    if (state.tab === 'compare') return;   // handled by compare.js
+    if (cmpOn() && state.tab !== 'struct') return;   // handled by compare.js
     if (e.target.closest('[data-reset]')) {
       state.filters[state.tab] = clone(DEFAULT_FILTERS[state.tab]);
       renderTabs(); renderPanel(); return;
@@ -574,16 +590,17 @@
     update();
   });
   $('#btnShowAll').addEventListener('click', () => {
+    if (cmpOn()) { window.XtalCompare.showAll(); return; }
     state.sel = filtered(state.tab).map(r => r.id);
     state.lastId = null;
     update();
   });
-  function clearSel() { state.sel = []; state.lastId = null; update(true); }
+  function clearSel() { if (cmpOn()) { window.XtalCompare.clear(); return; } state.sel = []; state.lastId = null; update(true); }
   $('#btnClear').addEventListener('click', clearSel);
 
   /* Keyboard: ↑/↓ walk through the table, Esc clears the selection */
   function moveSel(d) {
-    if (state.tab === 'compare') { if (window.XtalCompare) window.XtalCompare.move(d); return; }
+    if (cmpOn() && state.tab !== 'struct') { window.XtalCompare.move(d); return; }
     if (state.tab === 'struct') return;
     const rows = filtered(state.tab); if (!rows.length) return;
     const cur = state.lastId || state.sel[state.sel.length - 1];
@@ -600,7 +617,7 @@
     if (e.target.closest && e.target.closest('#lookPanel')) return;   // keys inside the atom style panel
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); moveSel(e.key === 'ArrowDown' ? 1 : -1); }
-    else if (e.key === 'Escape' && state.sel.length) { e.preventDefault(); clearSel(); }
+    else if (e.key === 'Escape' && (state.sel.length || (cmpOn() && window.XtalCompare.state.sel.length))) { e.preventDefault(); clearSel(); }
   });
 
   /* ================= Structure tab ================= */
@@ -633,7 +650,7 @@
   function renderDetail() {
     const box = $('#detail');
     if (!state.model) return;
-    if (state.tab === 'compare') return;   // compare.js writes its own detail
+    if (cmpOn() && state.tab !== 'struct') { window.XtalCompare.renderDetail(); return; }
     const id = state.lastId || (state.sel.length === 1 ? state.sel[0] : null);
     if (!state.sel.length) { box.innerHTML = '<span class="muted">Click a row to show the interaction in the model. Ctrl/⌘-click or Shift-click selects several; ↑/↓ walk through the list.</span>'; return; }
     if (!id) { box.innerHTML = `<span class="muted">${state.sel.length} interactions selected.</span>`; return; }
@@ -928,6 +945,7 @@
       sel: state.sel, lastId: state.lastId, opts: state.opts, hiddenRes: [...state.hiddenRes],
       view: { R: viewer.R, center: viewer.center, scale: viewer.scale, pan: viewer.pan },
       look: viewer.opts.look,
+      compare: window.XtalCompare ? window.XtalCompare.save() : null,
       theme: document.documentElement.dataset.theme || 'auto'
     };
   }
@@ -948,6 +966,7 @@
     }
     $('#busy').hidden = true;
     if (!files.length) return;
+    if (window.XtalCompare && window.XtalCompare.active()) window.XtalCompare.exit(true);
     state.files = files;
     instCache.clear();
     Object.assign(state.opts, d.opts || {});
@@ -963,6 +982,7 @@
     state.lastId = state.sel.indexOf(d.lastId) >= 0 ? d.lastId : null;
     renderTabs(); renderPanel();
     rebuild(false); renderTable(); renderDetail();
+    if (d.compare && window.XtalCompare) window.XtalCompare.restore(d.compare);
     if (d.view && d.view.R) {
       cancelAnimationFrame(viewer._anim);
       viewer.R = d.view.R; viewer.center = d.view.center; viewer.scale = d.view.scale; viewer.pan = d.view.pan;
@@ -1020,7 +1040,7 @@
     state, viewer, P, TABS, COLS, COL, filtered, findItem, cgRows, symText, prettySym, roman, opOf, esc, download, isIntra,
     currentFile: () => state.files[state.cur],
     baseName: () => state.cur >= 0 ? state.files[state.cur].name.replace(/\.(cif|lis|txt)$/i, '') : 'xtalcontacts',
-    sessionData, restoreSession, rebuild, selectFile, sceneOf, prepModel, renderTabs, renderPanel,
+    sessionData, restoreSession, rebuild, selectFile, sceneOf, prepModel, renderTabs, renderPanel, renderChips, renderInfo, renderFilters, renderDetail,
     loadText: (text, name) => { state.files.push({ name, text, model: computeModel(text, name) }); selectFile(state.files.length - 1); }
   };
 })();
