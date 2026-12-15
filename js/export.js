@@ -265,7 +265,7 @@
     const sep = ex.csvSep === 'tab' ? '\t' : ex.csvSep;
     const q = v => { v = String(v === undefined || v === null ? '' : v); return v.indexOf(sep) >= 0 || /["\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
     const plain = (c, r) => c.csv ? c.csv(r) : (c.h ? c.h(r).replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"') : r[c.k]);
-    return [cols.map(c => q(c.t)).join(sep)].concat(rows.map(r => cols.map(c => q(plain(c, r))).join(sep))).join('\n');
+    return [cols.map(c => q(A.colHead ? A.colHead(c) : c.t)).join(sep)].concat(rows.map(r => cols.map(c => q(plain(c, r))).join(sep))).join('\n');
   }
 
   /* ---------- dialog ---------- */

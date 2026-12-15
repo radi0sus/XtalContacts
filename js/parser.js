@@ -124,6 +124,8 @@
     /* Header */
     for (let i = 0; i < Math.min(L.length, 60); i++) {
       const m = L[i].match(/Run for:\s*(\S+)\s+(.*?)\s+R\s*=\s*(\S+)/);
+      const v = L[i].match(/PLATON\s*\(\s*V-\s*(\d+)\s*\)/);
+      if (v) model.platonVersion = 'V-' + v[1];
       if (m) { model.name = m[1]; model.spaceGroup = m[2].trim(); model.R = m[3]; break; }
     }
     const sgL = findLine(L, /Space Group\s+H-M:/);

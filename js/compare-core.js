@@ -194,40 +194,40 @@
       rows: m => m.dha || m.hbonds || [],
       desc: (m, r) => ({ anchor: r.D, partner: r.A, o: opOfAru(m, r.aru), a: `${r.D}|${r.H}`, b: r.A, label: `${r.D}–${r.H}···${r.A}` }),
       metrics: [
-        { k: 'ha', s: 'ha_s', t: 'H···A', d: 2 },
-        { k: 'da', s: 'da_s', t: 'D···A', d: 3, sig: true },
-        { k: 'dha', s: 'dha_s', t: '∠D–H···A', d: 0 }
+        { k: 'ha', s: 'ha_s', t: 'H···A', u: 'Å', tip: 'Distance hydrogen···acceptor', d: 2 },
+        { k: 'da', s: 'da_s', t: 'D···A', u: 'Å', tip: 'Distance donor···acceptor', d: 3, sig: true },
+        { k: 'dha', s: 'dha_s', t: '∠D–H···A', u: '°', tip: 'Angle at the hydrogen', d: 0 }
       ]
     },
     chpi: {
       rows: m => m.chpi || [],
       desc: (m, r) => ({ anchor: r.X, partner: ringAt(m, r.cgJ), o: opOfAru(m, r.aru), a: `${r.X}|${r.H}`, b: 'ring:' + ringKey(m, r.cgJ), label: `${r.X}–${r.H}···Cg`, ring: [null, r.cgJ] }),
       metrics: [
-        { k: 'hcg', s: 'hcg_s', t: 'H···Cg', d: 2 },
-        { k: 'xcg', s: 'xcg_s', t: 'X···Cg', d: 3, sig: true },
-        { k: 'angle', s: 'angle_s', t: '∠X–H···Cg', d: 0 }
+        { k: 'hcg', s: 'hcg_s', t: 'H···Cg', u: 'Å', tip: 'Distance H···ring centroid', d: 2 },
+        { k: 'xcg', s: 'xcg_s', t: 'X···Cg', u: 'Å', tip: 'Distance X···ring centroid', d: 3, sig: true },
+        { k: 'angle', s: 'angle_s', t: '∠X–H···Cg', u: '°', tip: 'Angle at H', d: 0 }
       ]
     },
     yxpi: {
       rows: m => m.yxpi || [],
       desc: (m, r) => ({ anchor: r.Y, partner: ringAt(m, r.cgJ), o: opOfAru(m, r.aru), a: `${r.Y}|${r.X}`, b: 'ring:' + ringKey(m, r.cgJ), label: `${r.Y}–${r.X}···Cg`, ring: [null, r.cgJ] }),
       metrics: [
-        { k: 'xcg', s: 'xcg_s', t: 'X···Cg', d: 3, sig: true },
-        { k: 'angle', s: 'angle_s', t: '∠Y–X···Cg', d: 1 }
+        { k: 'xcg', s: 'xcg_s', t: 'X···Cg', u: 'Å', tip: 'Distance X···ring centroid', d: 3, sig: true },
+        { k: 'angle', s: 'angle_s', t: '∠Y–X···Cg', u: '°', tip: 'Angle at X', d: 1 }
       ]
     },
     pipi: {
       rows: m => m.pipi || [],
       desc: (m, r) => ({ anchor: ringAt(m, r.cgI), partner: ringAt(m, r.cgJ), o: opOfAru(m, r.aru), a: 'ring:' + ringKey(m, r.cgI), b: 'ring:' + ringKey(m, r.cgJ), sym: true, label: 'Cg···Cg', ring: [r.cgI, r.cgJ] }),
       metrics: [
-        { k: 'cgcg', s: 'cgcg_s', t: 'Cg···Cg', d: 4, sig: true },
-        { k: 'alpha', s: 'alpha_s', t: 'α', d: 2 }
+        { k: 'cgcg', s: 'cgcg_s', t: 'Cg···Cg', u: 'Å', tip: 'Distance between the ring centroids', d: 4, sig: true },
+        { k: 'alpha', s: 'alpha_s', t: 'α', u: '°', tip: 'Dihedral angle between the ring planes', d: 2 }
       ]
     },
     cnt: {
       rows: m => m.contacts || [],
       desc: (m, r) => ({ anchor: r.I, partner: r.J, o: compose(inverse(opOfAru(m, r.aruI)), opOfAru(m, r.aru)), a: r.I, b: r.J, sym: true, label: `${r.I}···${r.J}` }),
-      metrics: [{ k: 'd', s: 'd_s', t: 'd(I···J)', d: 3, sig: true }]
+      metrics: [{ k: 'd', s: 'd_s', t: 'd(I···J)', u: 'Å', tip: 'Contact distance', d: 3, sig: true }]
     }
   };
 
@@ -515,8 +515,8 @@
     });
   }
   const GEOM = {
-    bond: { metrics: [{ k: 'd', t: 'd', d: 4, sig: true }] },
-    angle: { metrics: [{ k: 'a', t: 'Angle', d: 2, sig: true }] }
+    bond: { metrics: [{ k: 'd', t: 'd', u: 'Å', tip: 'Bond length', d: 4, sig: true }] },
+    angle: { metrics: [{ k: 'a', t: 'Angle', u: '°', tip: 'Bond angle at the central atom', d: 2, sig: true }] }
   };
 
   /* Shift of every atom of A to the same atom of B after the superposition (frameBtoA) */

@@ -124,10 +124,11 @@
 
   const cmpOn = () => !!(window.XtalCompare && window.XtalCompare.active());
   function renderChips() {
+    if (window.XtalLisCheck) window.XtalLisCheck.scan();   // CIF ↔ LIS pairs (🔗, note)
     const mark = i => window.XtalCompare ? window.XtalCompare.chipMark(i) : null;
     $('#fileChips').innerHTML = state.files.map((f, i) => `
       <span class="chip ${i === state.cur ? 'on' : ''} ${mark(i) === 'off' ? 'dim' : ''}" data-i="${i}" title="${esc(f.name)}${f.model.source === 'cif' ? ' – computed from CIF' : ' – read from PLATON listing'}${mark(i) === 'off' ? ' (not part of the comparison)' : ''}">
-        ${mark(i) === 'A' || mark(i) === 'B' ? `<span class="ab">${mark(i)}</span>` : ''}<span class="kind">${f.model.source}</span><span class="nm">${esc(f.name.replace(/\.(cif|lis|txt)$/i, ''))}</span>
+        ${mark(i) === 'A' || mark(i) === 'B' ? `<span class="ab">${mark(i)}</span>` : ''}<span class="kind">${f.model.source}</span><span class="nm">${esc(f.name.replace(/\.(cif|lis|txt)$/i, ''))}</span>${window.XtalLisCheck ? window.XtalLisCheck.chipLink(i) : ''}
         <button class="x" data-close="${i}" title="Close ${esc(f.name)}"><svg class="ic"><use href="#i-x"/></svg></button>
       </span>`).join('');
     const bc = $('#btnCompare');
@@ -307,12 +308,26 @@
     return m.pipi.filter(p => p.inter && (p.cgI === n || p.cgJ === n)).length + m.chpi.filter(p => p.cgJ === n).length + m.yxpi.filter(p => p.cgJ === n).length;
   }
 
+  /* Short explanations of the tabs (tooltips) */
+  const TAB_TIPS = {
+    hb: 'Hydrogen bonds D–H···A',
+    chpi: 'X–H···π: an H atom points at the centre of an aromatic ring',
+    yxpi: 'Y–X···π: a non-H atom X (e.g. Cl of C–Cl) points at the centre of an aromatic ring',
+    pipi: 'π···π: stacking of aromatic rings (centroid to centroid)',
+    cnt: 'Short contacts: atom pairs closer than the sum of the van der Waals radii',
+    cg: 'Ring centroids (Cg) of all rings',
+    struct: 'Residues (molecules), symmetry operations, notes',
+    overview: 'Check of the pair, crystal data and numbers',
+    bond: 'Bond lengths within the molecules',
+    angle: 'Bond angles within the molecules',
+    shift: 'Shift of every atom between A and B after the superposition'
+  };
   function renderTabs() {
     if (cmpOn()) {
       $('#tabs').innerHTML = window.XtalCompare.tabs().map(t => {
         const n = t.n === null ? '' : `<span class="n ${t.n ? '' : 'zero'}">${t.n}</span>`;
         const dot = COL[t.id] ? `<span class="dot" style="background:${COL[t.id]}"></span>` : '';
-        return `<button class="tab ${state.tab === t.id ? 'active' : ''} ${t.extra ? 'tab-x' : ''}" data-tab="${t.id}" ${t.enabled ? '' : 'disabled'}>${dot}${t.name}${n}</button>`;
+        return `<button class="tab ${state.tab === t.id ? 'active' : ''} ${t.extra ? 'tab-x' : ''}" data-tab="${t.id}" ${t.enabled ? '' : 'disabled'}${TAB_TIPS[t.id] ? ` title="${TAB_TIPS[t.id]}"` : ''}>${dot}${t.name}${n}</button>`;
       }).join('');
       return;
     }
@@ -321,7 +336,7 @@
       const k = t.id === 'struct' ? -1 : filtered(t.id).length;
       const n = k < 0 ? '' : `<span class="n ${k ? '' : 'zero'}">${k}</span>`;
       const dot = COL[t.id] ? `<span class="dot" style="background:${COL[t.id]}"></span>` : '';
-      return `<button class="tab ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}">${dot}${t.name}${n}</button>`;
+      return `<button class="tab ${state.tab === t.id ? 'active' : ''}" data-tab="${t.id}"${TAB_TIPS[t.id] ? ` title="${TAB_TIPS[t.id]}"` : ''}>${dot}${t.name}${n}</button>`;
     }).join('');
   }
   $('#tabs').addEventListener('click', e => {
@@ -349,75 +364,77 @@
   const isIntra = r => !!(r.intra || /intra/i.test(r.typ || ''));
   const inPlaton = r => !!(r.inPlaton || !('inPlaton' in r));
 
+  /* Column header: name and unit ("H···A / Å") */
+  const colHead = c => c.t + (c.u ? ' / ' + c.u : '');
   const COLS = {
     hb: [
-      { k: 'intra', t: 'Type', h: r => isIntra(r) ? '<span class="badge">Intra</span>' : '', csv: r => isIntra(r) ? 'Intra' : '' },
-      { k: 'D', t: 'D' }, { k: 'H', t: 'H' }, { k: 'A', t: 'A' },
-      { k: 'aru', t: 'Symmetry (A)', h: r => symCell(r.aru), csv: r => symText(r.aru) },
-      { k: 'dh', t: 'D–H', num: 1, h: r => s(r.dh_s) },
-      { k: 'ha', t: 'H···A', num: 1, h: r => s(r.ha_s) },
-      { k: 'da', t: 'D···A', num: 1, h: r => s(r.da_s) },
-      { k: 'dha', t: '∠D–H···A', num: 1, h: r => s(r.dha_s) },
-      { k: 'del', t: 'H···A − ΣvdW', num: 1, h: r => r.del === undefined ? '' : f(r.del, 2) },
-      { k: 'inPlaton', t: 'PLATON', h: r => inPlaton(r) ? '<span class="badge" title="Listed in PLATON\'s H-bond table">✓</span>' : '', csv: r => inPlaton(r) ? 'yes' : '' }
+      { k: 'intra', t: 'Type', tip: 'Intra = donor and acceptor in the same molecule', h: r => isIntra(r) ? '<span class="badge">Intra</span>' : '', csv: r => isIntra(r) ? 'Intra' : '' },
+      { k: 'D', t: 'D', tip: 'Donor atom' }, { k: 'H', t: 'H', tip: 'Hydrogen atom' }, { k: 'A', t: 'A', tip: 'Acceptor atom' },
+      { k: 'aru', t: 'Symmetry (A)', tip: 'Symmetry operation of the acceptor', h: r => symCell(r.aru), csv: r => symText(r.aru) },
+      { k: 'dh', t: 'D–H', u: 'Å', tip: 'Distance donor–hydrogen', num: 1, h: r => s(r.dh_s) },
+      { k: 'ha', t: 'H···A', u: 'Å', tip: 'Distance hydrogen···acceptor', num: 1, h: r => s(r.ha_s) },
+      { k: 'da', t: 'D···A', u: 'Å', tip: 'Distance donor···acceptor', num: 1, h: r => s(r.da_s) },
+      { k: 'dha', t: '∠D–H···A', u: '°', tip: 'Angle at the hydrogen', num: 1, h: r => s(r.dha_s) },
+      { k: 'del', t: 'H···A − ΣvdW', u: 'Å', tip: 'H···A minus the sum of the van der Waals radii (negative = shorter)', num: 1, h: r => r.del === undefined ? '' : f(r.del, 2) },
+      { k: 'inPlaton', t: 'PLATON', tip: "Listed in PLATON's H-bond table", h: r => inPlaton(r) ? '<span class="badge" title="Listed in PLATON\'s H-bond table">✓</span>' : '', csv: r => inPlaton(r) ? 'yes' : '' }
     ],
     chpi: [
-      { k: 'inter', t: 'Type', h: r => r.inter ? '' : '<span class="badge" title="Same molecule (the symmetry operation maps the molecule onto itself)">Intra</span>', csv: r => r.inter ? '' : 'Intra' },
-      { k: 'X', t: 'X–H', h: r => esc(r.X + '–' + r.H), csv: r => r.X + '-' + r.H },
-      { k: 'cgJ', t: 'Cg', num: 1, h: r => cgCell(r.cgJ), csv: r => 'Cg' + r.cgJ },
-      { k: 'aru', t: 'Symmetry (Cg)', h: r => symCell(r.aru), csv: r => symText(r.aru) },
-      { k: 'hcg', t: 'H···Cg', num: 1, h: r => s(r.hcg_s) },
-      { k: 'hperp', t: 'H-Perp', num: 1, h: r => f(r.hperp, 2) },
-      { k: 'gamma', t: 'γ', num: 1, h: r => f(r.gamma, 2) },
-      { k: 'angle', t: '∠X–H···Cg', num: 1, h: r => f(r.angle, 0) },
-      { k: 'xcg', t: 'X···Cg', num: 1, h: r => s(r.xcg_s) },
-      { k: 'xhpi', t: 'X–H,π', num: 1, h: r => f(r.xhpi, 0) }
+      { k: 'inter', t: 'Type', tip: 'Intra = same molecule', h: r => r.inter ? '' : '<span class="badge" title="Same molecule (the symmetry operation maps the molecule onto itself)">Intra</span>', csv: r => r.inter ? '' : 'Intra' },
+      { k: 'X', t: 'X–H', tip: 'Donor X and its hydrogen', h: r => esc(r.X + '–' + r.H), csv: r => r.X + '-' + r.H },
+      { k: 'cgJ', t: 'Cg', tip: 'Centroid of the π ring', num: 1, h: r => cgCell(r.cgJ), csv: r => 'Cg' + r.cgJ },
+      { k: 'aru', t: 'Symmetry (Cg)', tip: 'Symmetry operation of the ring', h: r => symCell(r.aru), csv: r => symText(r.aru) },
+      { k: 'hcg', t: 'H···Cg', u: 'Å', tip: 'Distance H···ring centroid', num: 1, h: r => s(r.hcg_s) },
+      { k: 'hperp', t: 'H-Perp', u: 'Å', tip: 'Perpendicular distance of H from the ring plane', num: 1, h: r => f(r.hperp, 2) },
+      { k: 'gamma', t: 'γ', u: '°', tip: 'Angle between H→Cg and the ring normal', num: 1, h: r => f(r.gamma, 2) },
+      { k: 'angle', t: '∠X–H···Cg', u: '°', tip: 'Angle at H', num: 1, h: r => f(r.angle, 0) },
+      { k: 'xcg', t: 'X···Cg', u: 'Å', tip: 'Distance X···ring centroid', num: 1, h: r => s(r.xcg_s) },
+      { k: 'xhpi', t: 'X–H,π', u: '°', tip: 'Angle between the X–H bond and the ring plane (90° = perpendicular)', num: 1, h: r => f(r.xhpi, 0) }
     ],
     yxpi: [
-      { k: 'inter', t: 'Type', h: r => r.inter ? '' : '<span class="badge" title="Same molecule (the symmetry operation maps the molecule onto itself)">Intra</span>', csv: r => r.inter ? '' : 'Intra' },
-      { k: 'Y', t: 'Y–X', h: r => esc(r.Y + '–' + r.X), csv: r => r.Y + '-' + r.X },
-      { k: 'cgJ', t: 'Cg', num: 1, h: r => cgCell(r.cgJ), csv: r => 'Cg' + r.cgJ },
-      { k: 'aru', t: 'Symmetry (Cg)', h: r => symCell(r.aru), csv: r => symText(r.aru) },
-      { k: 'xcg', t: 'X···Cg', num: 1, h: r => s(r.xcg_s) },
-      { k: 'xperp', t: 'X-Perp', num: 1, h: r => f(r.xperp, 3) },
-      { k: 'gamma', t: 'γ', num: 1, h: r => f(r.gamma, 2) },
-      { k: 'angle', t: '∠Y–X···Cg', num: 1, h: r => s(r.angle_s) },
-      { k: 'ycg', t: 'Y···Cg', num: 1, h: r => s(r.ycg_s) },
-      { k: 'yxpi', t: 'Y–X,π', num: 1, h: r => f(r.yxpi, 2) }
+      { k: 'inter', t: 'Type', tip: 'Intra = same molecule', h: r => r.inter ? '' : '<span class="badge" title="Same molecule (the symmetry operation maps the molecule onto itself)">Intra</span>', csv: r => r.inter ? '' : 'Intra' },
+      { k: 'Y', t: 'Y–X', tip: 'Bond Y–X; X (no H, e.g. Cl) points at the ring', h: r => esc(r.Y + '–' + r.X), csv: r => r.Y + '-' + r.X },
+      { k: 'cgJ', t: 'Cg', tip: 'Centroid of the π ring', num: 1, h: r => cgCell(r.cgJ), csv: r => 'Cg' + r.cgJ },
+      { k: 'aru', t: 'Symmetry (Cg)', tip: 'Symmetry operation of the ring', h: r => symCell(r.aru), csv: r => symText(r.aru) },
+      { k: 'xcg', t: 'X···Cg', u: 'Å', tip: 'Distance X···ring centroid', num: 1, h: r => s(r.xcg_s) },
+      { k: 'xperp', t: 'X-Perp', u: 'Å', tip: 'Perpendicular distance of X from the ring plane', num: 1, h: r => f(r.xperp, 3) },
+      { k: 'gamma', t: 'γ', u: '°', tip: 'Angle between X→Cg and the ring normal', num: 1, h: r => f(r.gamma, 2) },
+      { k: 'angle', t: '∠Y–X···Cg', u: '°', tip: 'Angle at X', num: 1, h: r => s(r.angle_s) },
+      { k: 'ycg', t: 'Y···Cg', u: 'Å', tip: 'Distance Y···ring centroid', num: 1, h: r => s(r.ycg_s) },
+      { k: 'yxpi', t: 'Y–X,π', u: '°', tip: 'Angle between the Y–X bond and the ring plane (90° = perpendicular)', num: 1, h: r => f(r.yxpi, 2) }
     ],
     pipi: [
-      { k: 'inter', t: 'Type', h: r => r.inter ? '' : '<span class="badge" title="Same molecule (the symmetry operation maps the molecule onto itself)">Intra</span>', csv: r => r.inter ? '' : 'Intra' },
-      { k: 'cgI', t: 'Cg(I)', num: 1, h: r => cgCell(r.cgI), csv: r => 'Cg' + r.cgI },
-      { k: 'cgJ', t: 'Cg(J)', num: 1, h: r => cgCell(r.cgJ), csv: r => 'Cg' + r.cgJ },
-      { k: 'aru', t: 'Symmetry (J)', h: r => symCell(r.aru), csv: r => symText(r.aru) },
-      { k: 'cgcg', t: 'Cg···Cg', num: 1, h: r => s(r.cgcg_s) },
-      { k: 'alpha', t: 'α', num: 1, h: r => s(r.alpha_s) },
-      { k: 'beta', t: 'β', num: 1, h: r => f(r.beta, 1) },
-      { k: 'gamma', t: 'γ', num: 1, h: r => f(r.gamma, 1) },
-      { k: 'perpI', t: 'CgI_Perp', num: 1, h: r => s(r.perpI_s) },
-      { k: 'perpJ', t: 'CgJ_Perp', num: 1, h: r => s(r.perpJ_s) },
-      { k: 'slip', t: 'Slippage', num: 1, h: r => r.slip === null ? '' : f(r.slip, 3) }
+      { k: 'inter', t: 'Type', tip: 'Intra = same molecule', h: r => r.inter ? '' : '<span class="badge" title="Same molecule (the symmetry operation maps the molecule onto itself)">Intra</span>', csv: r => r.inter ? '' : 'Intra' },
+      { k: 'cgI', t: 'Cg(I)', tip: 'Centroid of ring I', num: 1, h: r => cgCell(r.cgI), csv: r => 'Cg' + r.cgI },
+      { k: 'cgJ', t: 'Cg(J)', tip: 'Centroid of ring J', num: 1, h: r => cgCell(r.cgJ), csv: r => 'Cg' + r.cgJ },
+      { k: 'aru', t: 'Symmetry (J)', tip: 'Symmetry operation of ring J', h: r => symCell(r.aru), csv: r => symText(r.aru) },
+      { k: 'cgcg', t: 'Cg···Cg', u: 'Å', tip: 'Distance between the ring centroids', num: 1, h: r => s(r.cgcg_s) },
+      { k: 'alpha', t: 'α', u: '°', tip: 'Dihedral angle between the ring planes', num: 1, h: r => s(r.alpha_s) },
+      { k: 'beta', t: 'β', u: '°', tip: 'Angle between Cg(I)→Cg(J) and the normal of ring I', num: 1, h: r => f(r.beta, 1) },
+      { k: 'gamma', t: 'γ', u: '°', tip: 'Angle between Cg(I)→Cg(J) and the normal of ring J', num: 1, h: r => f(r.gamma, 1) },
+      { k: 'perpI', t: 'CgI_Perp', u: 'Å', tip: 'Perpendicular distance of Cg(I) from ring J', num: 1, h: r => s(r.perpI_s) },
+      { k: 'perpJ', t: 'CgJ_Perp', u: 'Å', tip: 'Perpendicular distance of Cg(J) from ring I', num: 1, h: r => s(r.perpJ_s) },
+      { k: 'slip', t: 'Slippage', u: 'Å', tip: 'Offset of Cg(J) from Cg(I), measured in the plane of ring I', num: 1, h: r => r.slip === null ? '' : f(r.slip, 3) }
     ],
     cnt: [
-      { k: 'I', t: 'I' }, { k: 'J', t: 'J' },
-      { k: 'aru', t: 'Symmetry (J)', h: r => symCell(r.aru), csv: r => symText(r.aru) },
-      { k: 'd', t: 'd(I···J)', num: 1, h: r => s(r.d_s) + (r.mark ? ` <span class="lt">${esc(r.mark)}</span>` : ''), csv: r => r.d_s + (r.mark ? ' ' + r.mark : '') },
-      { k: 'sumrad', t: 'ΣvdW', num: 1, h: r => f(r.sumrad, 2) },
-      { k: 'del', t: 'Δ', num: 1, h: r => f(r.del, 2) },
-      { k: 'cls', t: 'Class' },
-      { k: 'intra', t: 'Intra', h: r => r.intra ? '<span class="badge">Intra</span>' : '', csv: r => r.intra ? 'Intra' : '' },
-      { k: 'ang', t: '∠X–I···J', h: r => r.angles.map(a => esc(a.X) + ' ' + esc(a.ang)).join(', '), csv: r => r.angles.map(a => a.X + ' ' + a.ang).join('; ') }
+      { k: 'I', t: 'I', tip: 'Atom I (asymmetric unit)' }, { k: 'J', t: 'J', tip: 'Atom J' },
+      { k: 'aru', t: 'Symmetry (J)', tip: 'Symmetry operation of J', h: r => symCell(r.aru), csv: r => symText(r.aru) },
+      { k: 'd', t: 'd(I···J)', u: 'Å', tip: 'Contact distance; < shorter than ΣvdW, << shorter than ΣvdW − 0.2 Å', num: 1, h: r => s(r.d_s) + (r.mark ? ` <span class="lt">${esc(r.mark)}</span>` : ''), csv: r => r.d_s + (r.mark ? ' ' + r.mark : '') },
+      { k: 'sumrad', t: 'ΣvdW', u: 'Å', tip: 'Sum of the van der Waals radii', num: 1, h: r => f(r.sumrad, 2) },
+      { k: 'del', t: 'Δ', u: 'Å', tip: 'd − ΣvdW (negative = shorter)', num: 1, h: r => f(r.del, 2) },
+      { k: 'cls', t: 'Class', tip: 'Kind of contact by element (H given with its donor)' },
+      { k: 'intra', t: 'Intra', tip: 'Intra = same molecule', h: r => r.intra ? '<span class="badge">Intra</span>' : '', csv: r => r.intra ? 'Intra' : '' },
+      { k: 'ang', t: '∠X–I···J', u: '°', tip: 'Angles X–I···J at I (X = atoms bonded to I)', h: r => r.angles.map(a => esc(a.X) + ' ' + esc(a.ang)).join(', '), csv: r => r.angles.map(a => a.X + ' ' + a.ang).join('; ') }
     ],
     cg: [
-      { k: 'n', t: 'Cg', num: 1, h: r => 'Cg' + r.n, csv: r => 'Cg' + r.n },
-      { k: 'res', t: 'Res', num: 1 },
-      { k: 'size', t: 'n', num: 1 },
-      { k: 'atoms', t: 'Ring atoms' },
-      { k: 'used', t: 'π int.', num: 1, h: r => r.used ? `<span class="badge" title="Number of intermolecular π interactions">${r.used}</span>` : '' },
-      { k: 'fx', t: 'x', num: 1, h: r => f(r.frac[0], 5), csv: r => f(r.frac[0], 5) },
-      { k: 'fy', t: 'y', num: 1, h: r => f(r.frac[1], 5), csv: r => f(r.frac[1], 5) },
-      { k: 'fz', t: 'z', num: 1, h: r => f(r.frac[2], 5), csv: r => f(r.frac[2], 5) },
-      { k: 'src', t: 'Source', h: r => `<span class="sym">${esc(r.src)}</span>` }
+      { k: 'n', t: 'Cg', tip: 'Ring centroid number', num: 1, h: r => 'Cg' + r.n, csv: r => 'Cg' + r.n },
+      { k: 'res', t: 'Res', tip: 'Residue (molecule)', num: 1 },
+      { k: 'size', t: 'n', tip: 'Ring size', num: 1 },
+      { k: 'atoms', t: 'Ring atoms', tip: 'Atoms of the ring' },
+      { k: 'used', t: 'π int.', tip: 'Number of intermolecular π interactions', num: 1, h: r => r.used ? `<span class="badge" title="Number of intermolecular π interactions">${r.used}</span>` : '' },
+      { k: 'fx', t: 'x', tip: 'Fractional coordinate x', num: 1, h: r => f(r.frac[0], 5), csv: r => f(r.frac[0], 5) },
+      { k: 'fy', t: 'y', tip: 'Fractional coordinate y', num: 1, h: r => f(r.frac[1], 5), csv: r => f(r.frac[1], 5) },
+      { k: 'fz', t: 'z', tip: 'Fractional coordinate z', num: 1, h: r => f(r.frac[2], 5), csv: r => f(r.frac[2], 5) },
+      { k: 'src', t: 'Source', tip: 'How the centroid was obtained', h: r => `<span class="sym">${esc(r.src)}</span>` }
     ]
   };
 
@@ -551,7 +568,7 @@
     }
     const so = state.sort[t];
     const sel = new Set(state.sel);
-    let h = '<table><thead><tr>' + cols.map(c => `<th data-k="${c.k}" class="${c.num ? 'num' : ''}">${c.t}${so && so.k === c.k ? `<span class="arr">${so.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`).join('') + '</tr></thead><tbody>';
+    let h = '<table><thead><tr>' + cols.map(c => `<th data-k="${c.k}" class="${c.num ? 'num' : ''}"${c.tip ? ` title="${esc(c.tip)}"` : ''}>${colHead(c)}${so && so.k === c.k ? `<span class="arr">${so.dir > 0 ? '▲' : '▼'}</span>` : ''}</th>`).join('') + '</tr></thead><tbody>';
     for (const r of rows) {
       const cls = (sel.has(r.id) ? 'sel' : '') + (r.id === state.lastId ? ' cur' : '');
       h += `<tr data-id="${r.id}" class="${cls}">` + cols.map(c => `<td class="${c.num ? 'num' : ''}">${c.h ? c.h(r) : s(r[c.k])}</td>`).join('') + '</tr>';
@@ -838,8 +855,8 @@
   function rebuild(fitAll) {
     const m = state.model; if (!m) return;
     const o = state.opts;
-    viewer.opts.style = o.style; viewer.opts.fog = o.fog;
-    viewer.opts.ghostFade = o.colors === 'element' ? 0.42 : 0.15;   // coloured copies stay recognisable
+    viewer.opts.style = o.style;
+    viewer.opts.ghostFade = o.colors === 'element' || o.colors === 'shift' ? 0.42 : 0.15;   // coloured copies stay recognisable
     const { scene, G, atoms } = buildScene();
     viewer.setScene(scene);
     if (window.AtomStyle) window.AtomStyle.sync();   // element list / active style of the atom style panel
@@ -868,9 +885,11 @@
     const o = state.opts;
     $$('#segStyle [data-style]').forEach(b => b.classList.toggle('on', b.dataset.style === o.style));
     $('#optLabels').value = o.labels; $('#optDisorder').value = o.disorder;
-    $('#optColors').value = o.colors; $('#optCarbon').checked = o.carbonOnly; $('#optCarbon').disabled = o.colors === 'element';
+    $('#optColors').value = o.colors; $('#optCarbon').checked = o.carbonOnly; $('#optCarbon').disabled = o.colors === 'element' || o.colors === 'shift';
+    const sh = $('#optColors option[value="shift"]');
+    if (sh) sh.disabled = !(window.XtalCompare && window.XtalCompare.canShift());
     $('#optH').checked = o.H; $('#optCg').checked = o.allCg; $('#optCell').checked = o.cell;
-    $('#optFog').checked = o.fog; $('#optAutoFit').checked = o.autoFit;
+    $('#optAutoFit').checked = o.autoFit;
   }
   $('#segStyle').addEventListener('click', e => {
     const b = e.target.closest('[data-style]'); if (!b) return;
@@ -887,7 +906,6 @@
   bindOpt('#optH', 'H');
   bindOpt('#optCg', 'allCg');
   bindOpt('#optCell', 'cell');
-  bindOpt('#optFog', 'fog');
   $('#optAutoFit').addEventListener('change', e => { state.opts.autoFit = e.target.checked; });
   $$('[data-view]').forEach(b => b.addEventListener('click', () => {
     const m = state.model; if (!m) return;
@@ -970,7 +988,7 @@
     state.files = files;
     instCache.clear();
     Object.assign(state.opts, d.opts || {});
-    if (d.look && window.AtomStyle) window.AtomStyle.setLook(d.look, true);
+    if (d.look && window.AtomStyle) window.AtomStyle.setLook(Object.assign({}, d.look, d.look.fade === undefined && d.opts && d.opts.fog === false ? { fade: 0 } : {}), true);
     syncToolbar();
     selectFile(Math.max(0, Math.min(files.length - 1, d.current | 0)));
     state.filters = clone(DEFAULT_FILTERS);
@@ -1040,7 +1058,7 @@
     state, viewer, P, TABS, COLS, COL, filtered, findItem, cgRows, symText, prettySym, roman, opOf, esc, download, isIntra,
     currentFile: () => state.files[state.cur],
     baseName: () => state.cur >= 0 ? state.files[state.cur].name.replace(/\.(cif|lis|txt)$/i, '') : 'xtalcontacts',
-    sessionData, restoreSession, rebuild, selectFile, sceneOf, prepModel, renderTabs, renderPanel, renderChips, renderInfo, renderFilters, renderDetail,
+    colHead, sessionData, restoreSession, rebuild, selectFile, sceneOf, prepModel, renderTabs, renderPanel, renderChips, renderInfo, renderFilters, renderDetail,
     loadText: (text, name) => { state.files.push({ name, text, model: computeModel(text, name) }); selectFile(state.files.length - 1); }
   };
 })();

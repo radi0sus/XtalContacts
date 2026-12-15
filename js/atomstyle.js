@@ -97,11 +97,13 @@
       </div>`;
     }).join('');
 
-    const presetOpts = Object.keys(PRESETS).map(k => `<option value="${k}">${PRESETS[k].name}</option>`).join('');
+    const hasCustom = L.palette === 'custom' || (L.custom && Object.keys(L.custom).length);
+    const presetOpts = Object.keys(PRESETS).map(k => `<option value="${k}" ${L.palette === k ? 'selected' : ''}>${PRESETS[k].name}</option>`).join('') +
+      (hasCustom ? `<option value="custom" ${L.palette === 'custom' ? 'selected' : ''}>Custom (own colours)</option>` : '');
 
     panel.innerHTML = `
       <div class="lp-head">
-        <b>Atom style</b><span class="badge">${STYLE_NAME[st] || st}</span><span class="grow"></span>
+        <b>Look</b> <span class="muted lp-sub">atoms · sticks · labels</span><span class="badge">${STYLE_NAME[st] || st}</span><span class="grow"></span>
         <button class="btn icon ghost sm" data-act="close" title="Close"><svg class="ic"><use href="#i-x"/></svg></button>
       </div>
       <div class="lp-body">
@@ -132,6 +134,11 @@
             </div>
             <input type="color" data-g="bondcol" value="${L.bondUniform}" ${L.bondColor === 'uniform' ? '' : 'disabled'} title="Uniform bond colour" aria-label="Uniform bond colour">
           </div>` : ''}
+          <div class="lp-row" title="Atoms and bonds further back fade into the background (0 % = off)">
+            <span class="lp-lab">Depth fade</span>
+            <input type="range" data-g="fade" min="0" max="0.9" step="0.05" value="${L.fade}">
+            <span class="lp-val" data-v="fade">${L.fade ? Math.round(L.fade * 100) + ' %' : 'off'}</span>
+          </div>
           <div class="lp-row" title="Size of all labels in the model (atoms, distances, Cg), in screen pixels">
             <span class="lp-lab">Label size</span>
             <input type="range" data-g="label" min="8" max="24" step="1" value="${L.labelPx}">
@@ -141,8 +148,8 @@
         <section>
           <h5>Presets &amp; files</h5>
           <div class="lp-row">
-            <select id="lpPreset" title="Element colours only; radii are not changed">${presetOpts}</select>
-            <button class="btn sm" data-act="preset">Apply colours</button>
+            <span class="lp-lab">Colours</span>
+            <select id="lpPreset" title="Colour scheme of the elements – applied at once; radii are not changed. Own colours are kept as “Custom”.">${presetOpts}</select>
           </div>
           <div class="lp-row lp-files">
             <button class="btn sm ghost" data-act="export" title="Save all atom style settings as a JSON file"><svg class="ic"><use href="#i-export"/></svg>Export</button>
@@ -175,7 +182,7 @@
   /* ---------- events ---------- */
   panel.addEventListener('input', e => {
     const t = e.target, L = look(), st = viewer.opts.style, d = t.dataset;
-    if (d.c) { L.colors[d.c] = t.value.toLowerCase(); markRow(d.c); redraw(); return; }
+    if (d.c) { L.colors[d.c] = t.value.toLowerCase(); toCustom(); markRow(d.c); redraw(); return; }
     if (d.r) {
       L.radii[st][d.r] = round3(+t.value);
       const n = panel.querySelector(`[data-rn="${CSS.escape(d.r)}"]`); if (n) n.value = r2(+t.value);
@@ -198,6 +205,7 @@
       redraw(); return;
     }
     if (d.g === 'bondcol') { L.bondUniform = t.value.toLowerCase(); redraw(); return; }
+    if (d.g === 'fade') { L.fade = +t.value; panel.querySelector('[data-v="fade"]').textContent = L.fade ? Math.round(L.fade * 100) + ' %' : 'off'; redraw(); return; }
     if (d.g === 'label') { L.labelPx = +t.value; panel.querySelector('[data-v="label"]').textContent = t.value + ' px'; redraw(); }
   });
   // Number fields: show the stored value again after an invalid entry
@@ -211,12 +219,41 @@
     }
   });
 
+  /* Colour scheme: applied as soon as it is chosen. Own colours are kept in look.custom while a
+     preset is shown, so "Custom" brings them back. */
+  function presetColours(key) {
+    const p = PRESETS[key] || PRESETS.default, out = {};
+    const els = new Set(Object.keys(MolViewer.ELCOL).concat(Object.keys(JMOL), elements().map(x => x.el), Object.keys(look().colors)));
+    els.forEach(el => { const c = p.color(el); if (c) out[el] = c; });
+    return out;
+  }
+  function setPalette(key) {
+    const L = look();
+    if (L.palette === 'custom') L.custom = Object.assign({}, L.colors);
+    L.colors = key === 'custom' ? Object.assign({}, L.custom || {}) : presetColours(key);
+    L.palette = key;
+    render(); redraw();
+  }
+  /* A colour changed by hand (or reset per element): the scheme becomes "Custom" */
+  function toCustom() {
+    const L = look();
+    if (L.palette === 'custom') return;
+    L.palette = 'custom';
+    const sel = $('#lpPreset');
+    if (sel && !sel.querySelector('option[value="custom"]')) sel.insertAdjacentHTML('beforeend', '<option value="custom">Custom (own colours)</option>');
+    if (sel) sel.value = 'custom';
+  }
+  panel.addEventListener('change', e => { if (e.target.id === 'lpPreset') setPalette(e.target.value); });
+
   panel.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     const L = look(), st = viewer.opts.style;
     if (b.dataset.reset) {
       const el = b.dataset.reset;
+      const had = L.colors[el] !== undefined;
       delete L.colors[el];
+      // back to the built-in colour: within a preset that is a colour of one's own
+      if (had && L.palette !== 'default') toCustom();
       if (RADIUS_STYLES.indexOf(st) >= 0) delete L.radii[st][el];
       render(); redraw(); return;
     }
@@ -229,14 +266,6 @@
         els.forEach(el => { L.radii[st][el] = round3(curR(st, el) * sc); });
         L.scale[st] = 1;
         render(); redraw(); break;
-      }
-      case 'preset': {
-        const p = PRESETS[$('#lpPreset').value] || PRESETS.default;
-        const els = new Set(Object.keys(MolViewer.ELCOL).concat(Object.keys(JMOL), elements().map(x => x.el), Object.keys(L.colors)));
-        L.colors = {};
-        els.forEach(el => { const c = p.color(el); if (c) L.colors[el] = c; });
-        const keep = $('#lpPreset').value;
-        render(); $('#lpPreset').value = keep; redraw(); break;
       }
       case 'export':
         download(new Blob([JSON.stringify({ app: 'XtalContacts', kind: 'atom-style', version: 1, saved: new Date().toISOString(), look: L }, null, 1)], { type: 'application/json' }), 'atom-style.xtal-style.json');

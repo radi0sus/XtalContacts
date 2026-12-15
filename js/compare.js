@@ -38,7 +38,7 @@
   /* ---------- state of the mode ---------- */
   const C = {
     on: false, a: null, b: null,
-    show: 'all', thr: 3, plot: false, view3d: 'side', colour: 'el',
+    shows: {}, thr: 3, plots: {}, view3d: 'side',   // shows / plots: All · Significant · Only A · Only B and Table · Plot, per tab
     geoH: false, geoEls: {}, geoRes: 'all',   // element filter per tab (bond type, angle centre, element)
     sel: [], last: null, sorts: {}
   };
@@ -66,6 +66,17 @@
   const ok = () => C.on && C.a && C.b && check().ok;
   const canGeo = () => ok() && C.a.model.source === 'cif' && C.b.model.source === 'cif';
   const idx = f => st.files.indexOf(f);
+  /* "atom shift (compare)" in the app's colour dropdown: selectable only in compare mode with two CIFs */
+  const byShift = () => st.opts.colors === 'shift' && canGeo();
+  function syncColours() {
+    const opt = document.querySelector('#optColors option[value="shift"]');
+    if (opt) opt.disabled = !canGeo();
+    if (st.opts.colors === 'shift' && !canGeo()) {
+      st.opts.colors = 'element';
+      document.querySelector('#optColors').value = 'element';
+      document.querySelector('#optCarbon').disabled = true;
+    }
+  }
 
   /* ---------- rows of a table ---------- */
   function pairOf(type) {
@@ -120,6 +131,7 @@
     if (geoEl(t) !== 'all') rows = rows.filter(r => elKey(r) === geoEl(t));
     return rows;
   }
+  const showOf = t => C.shows[t] || 'all';
   const sigOf = r => { const k = (r.m || []).findIndex(x => x.sig !== null); return k < 0 ? null : r.m[k].sig; };
   const mainIdx = metrics => Math.max(0, metrics.findIndex(m => m.sig));
 
@@ -129,9 +141,10 @@
     let rows = data.rows;
     if (isGeo(type)) rows = geoFilter(rows, type);
     if (type !== 'cg' && type !== 'shift') {
-      if (C.show === 'sig') rows = rows.filter(r => (sigOf(r) || 0) >= C.thr);
-      if (C.show === 'A') rows = rows.filter(r => r.status === 'A');
-      if (C.show === 'B') rows = rows.filter(r => r.status === 'B');
+      const sh = showOf(type);
+      if (sh === 'sig') rows = rows.filter(r => (sigOf(r) || 0) >= C.thr);
+      if (sh === 'A') rows = rows.filter(r => r.status === 'A');
+      if (sh === 'B') rows = rows.filter(r => r.status === 'B');
     }
     const so = C.sorts[type];
     if (so) {
@@ -311,14 +324,14 @@
 
   /* 3D controls in the toolbar above the model (only in compare mode) */
   function tools() {
+    syncColours();
     const box = $('#cmpTools');
     if (!C.on || !ok()) { box.hidden = true; box.innerHTML = ''; return; }
     const [la, lb] = labels(), curIsB = st.files[st.cur] === C.b;
     box.hidden = false;
     box.innerHTML = `<span class="sep"></span>
       <span class="cmp-tlab">3D</span>${segC('view3d', [['single', 'Single'], ['side', 'Side by side'], ['overlay', 'Overlay']], C.view3d)}
-      ${C.view3d === 'single' ? segC('model', [['a', esc(la)], ['b', esc(lb)]], curIsB ? 'b' : 'a') : ''}
-      <span class="cmp-tlab">Colour</span>${segC('colour', [['el', 'Elements'], ['shift', 'Shift']], C.colour)}`;
+      ${C.view3d === 'single' ? segC('model', [['a', esc(la)], ['b', esc(lb)]], curIsB ? 'b' : 'a') : ''}`;
   }
   $('#cmpTools').addEventListener('click', e => {
     const b = e.target.closest('[data-cs]'); if (!b || !C.on) return;
@@ -334,7 +347,6 @@
       if (st.files[st.cur] !== f) { A.selectFile(idx(f)); showSel(); }
       tools(); return;
     }
-    if (k === 'colour') { C.colour = v; A.rebuild('keep'); tools(); }
   });
 
   /* ================= panel ================= */
@@ -354,9 +366,9 @@
   function showRow() {
     const [la, lb] = labels();
     return `<div class="cmp-row cmp-frow">
-      ${segC('show', [['all', 'All'], ['sig', 'Significant'], ['A', 'Only ' + esc(la)], ['B', 'Only ' + esc(lb)]], C.show)}
+      ${segC('show', [['all', 'All'], ['sig', 'Significant'], ['A', 'Only ' + esc(la)], ['B', 'Only ' + esc(lb)]], showOf(st.tab))}
       <label title="Significance of a change: |Δ| / √(σA² + σB²)">≥ <select data-c="thr">${[2, 3, 5].map(v => `<option value="${v}" ${C.thr === v ? 'selected' : ''}>${v}σ</option>`).join('')}</select></label>
-      ${segC('plot', [['0', 'Table'], ['1', 'Plot']], C.plot ? '1' : '0')}
+      ${segC('plot', [['0', 'Table'], ['1', 'Plot']], C.plots[st.tab] ? '1' : '0')}
     </div>`;
   }
   function afterFilters() {
@@ -399,14 +411,19 @@
     if (!C.on) return;
     const b = e.target.closest('[data-cs]'); if (!b) return;
     const k = b.dataset.cs, v = b.dataset.v;
-    if (k === 'plot') C.plot = v === '1'; else C[k] = v;
+    if (k === 'plot') C.plots[st.tab] = v === '1';
+    else if (k === 'show') C.shows[st.tab] = v;
+    else C[k] = v;
     b.parentElement.querySelectorAll('[data-cs]').forEach(x => x.classList.toggle('on', x === b));
     renderTable(); renderDetail();
   });
 
   /* ---------- tables ---------- */
+  function showName(t) { const [la, lb] = labels(), s = showOf(t); return s === 'sig' ? `only Δ ≥ ${C.thr}σ` : s === 'A' ? 'only ' + la : s === 'B' ? 'only ' + lb : ''; }
   function rowCount(n, all) {
-    $('#rowCount').textContent = n + (n === 1 ? ' entry' : ' entries') + (all !== undefined && all !== n ? ` of ${all}` : '') + (C.sel.length ? ` · ${C.sel.length} selected` : '');
+    const f = st.tab !== 'cg' && st.tab !== 'shift' ? showName(st.tab) : '';
+    $('#rowCount').innerHTML = esc(n + (n === 1 ? ' entry' : ' entries') + (all !== undefined && all !== n ? ` of ${all}` : '')) +
+      (f ? ` · <span class="cmp-fnote" title="Rows are limited by the choice below the filters">${esc(f)}</span>` : '') + (C.sel.length ? ` · ${C.sel.length} selected` : '');
   }
   function renderTable() {
     const t = st.tab;
@@ -414,7 +431,7 @@
     if (t === 'overview') { renderOverview(); return; }
     if (t === 'shift') { renderShifts(); return; }
     if (t === 'cg') { renderCg(); return; }
-    if (C.plot) { renderPlot(); return; }
+    if (C.plots[t]) { renderPlot(); return; }
     renderValues();
   }
   const sortArrow = (t, k) => { const so = C.sorts[t]; return so && so.k === k ? `<span class="arr">${so.dir > 0 ? '▲' : '▼'}</span>` : ''; };
@@ -430,14 +447,14 @@
     const { rows, metrics, all } = shownRows(type);
     rowCount(rows.length, all.length);
     if (!rows.length) {
-      writeTable(`<div class="empty"><b>No entries</b>${C.show === 'all' && !isGeo(type) ? 'Neither structure has interactions of this kind with the current criteria.' : 'Nothing matches this selection.'}</div>`);
+      writeTable(`<div class="empty"><b>No entries</b>${showOf(type) === 'all' && !isGeo(type) ? 'Neither structure has interactions of this kind with the current criteria.' : `Nothing matches this selection${showOf(type) !== 'all' ? ' (' + showName(type) + ')' : ''}.<br><button class="btn sm" data-showall>Show all rows</button>`}</div>`);
       return;
     }
     const geo = isGeo(type), sigCol = metrics.some(m => m.sig);
-    let h = `<table class="cmp-table"><thead><tr>${th(type, 'label', typeOf(type).head, '', ' rowspan="2"')}${geo ? th(type, 'res', 'Res.', '', ' rowspan="2"') : '<th rowspan="2">Symmetry</th>'}` +
-      metrics.map(mt => `<th colspan="3" class="grp">${mt.t}</th>`).join('') +
-      (sigCol ? th(type, 'sig', 'Δ/σ', 'num', ' rowspan="2" title="|Δ| / √(σA² + σB²) of the main value"') : '') + th(type, 'status', 'Status', '', ' rowspan="2"') + '</tr><tr>' +
-      metrics.map((_, i) => th(type, 'a' + i, esc(la), 'num') + th(type, 'b' + i, esc(lb), 'num') + th(type, 'd' + i, 'Δ', 'num')).join('') + '</tr></thead><tbody>';
+    let h = `<table class="cmp-table"><thead><tr>${th(type, 'label', typeOf(type).head, '', ' rowspan="2"')}${geo ? th(type, 'res', 'Res.', '', ' rowspan="2" title="Residue (molecule)"') : '<th rowspan="2" title="Symmetry operation in the frame of A">Symmetry</th>'}` +
+      metrics.map(mt => `<th colspan="3" class="grp"${mt.tip ? ` title="${esc(mt.tip)}"` : ''}>${mt.t}${mt.u ? ' / ' + mt.u : ''}</th>`).join('') +
+      (sigCol ? th(type, 'sig', 'Δ/σ', 'num', ' rowspan="2" title="|Δ| / √(σA² + σB²) of the main value"') : '') + th(type, 'status', 'Status', '', ' rowspan="2" title="Meets the criteria in both structures or only in one"') + '</tr><tr>' +
+      metrics.map((_, i) => th(type, 'a' + i, esc(la), 'num', ` title="Value in ${esc(base(C.a))}"`) + th(type, 'b' + i, esc(lb), 'num', ` title="Value in ${esc(base(C.b))}"`) + th(type, 'd' + i, 'Δ', 'num', ` title="Change: ${esc(lb)} − ${esc(la)}"`)).join('') + '</tr></thead><tbody>';
     for (const r of rows) {
       const s = sigOf(r);
       const stat = r.status === 'both' ? '<span class="badge">both</span>' : `<span class="badge only${r.status}">only ${esc(r.status === 'A' ? la : lb)}</span>`;
@@ -457,7 +474,7 @@
       h += `<tr data-k="${esc(r.key)}" class="${selCls(r.key)}"><td>${esc(r.label)}</td><td class="sym">${r.res}</td><td class="num">${r.d.toFixed(3)}</td>
         <td class="bar"><i style="width:${w.toFixed(1)}%;background:${gradColour(r.d / sh.dmax)}"></i></td></tr>`;
     }
-    writeTable(h + `</tbody></table><div class="cmp-foot muted">Superposition of B on A on ${sh.fr.n} non-H atoms (RMSD ${sh.fr.rmsd.toFixed(3)} Å); mean shift of the non-H atoms ${sh.mean.toFixed(3)} Å. Colour scale 0 – ${sh.dmax.toFixed(2)} Å (Colour: Shift in the toolbar).</div>`);
+    writeTable(h + `</tbody></table><div class="cmp-foot muted">Superposition of B on A on ${sh.fr.n} non-H atoms (RMSD ${sh.fr.rmsd.toFixed(3)} Å); mean shift of the non-H atoms ${sh.mean.toFixed(3)} Å. Colour scale 0 – ${sh.dmax.toFixed(2)} Å (“Color: atom shift” in the toolbar).</div>`);
   }
   function renderCg() {
     const t = 'cg', { rows, all } = shownRows(t), sh = shiftInfo();
@@ -608,6 +625,7 @@
   }
   $('#tableWrap').addEventListener('click', e => {
     if (!C.on || st.tab === 'struct') return;
+    if (e.target.closest('[data-showall]')) { C.shows[st.tab] = 'all'; A.renderPanel(); return; }
     const link = e.target.closest('tr[data-cv], a[data-cvl]');
     if (link) { e.preventDefault(); goTab(link.dataset.cv || link.dataset.cvl); return; }
     const h = e.target.closest('th[data-ck]');
@@ -731,7 +749,7 @@
     if (!curSide) return;
     const marks = rows.filter(x => !isInt(x.type));
     marks.forEach(x => markScene(v.scene, x, curSide));
-    if (C.colour === 'shift' && canGeo()) colourScene(v.scene, true, false);
+    if (byShift() && canGeo()) colourScene(v.scene, true, false);
     if (md === 'single') { v.draw(); captions(md); return; }
     const { scene } = A.sceneOf(idx(C.b), rows.filter(x => x.rowB).map(x => x.rowB.id));
     const ref = r ? (r.anchor || (r.atoms && r.atoms[0])) : defaultRef();
@@ -740,7 +758,7 @@
     scene.atoms.forEach(a => { a.ovl = lb + ' – ' + base(C.b); });
     if (md === 'side') {
       marks.forEach(x => markScene(scene, x, 'b'));
-      if (C.colour === 'shift' && canGeo()) colourScene(scene, false, false);
+      if (byShift() && canGeo()) colourScene(scene, false, false);
       const w = v2();
       w.R = v.R; w.center = v.center.slice(); w.scale = v.scale; w.pan = v.pan.slice();
       w._sync = true;                    // take A's view, do not push B's back
@@ -777,7 +795,7 @@
       cb.innerHTML = `<b>${esc(lb)}</b> ${esc(base(C.b))}${sideNote(r && r.b, r)}${fit}`;
       ca.hidden = cb.hidden = false;
     } else {
-      ca.innerHTML = `<span class="sw-dot" style="background:var(--text)"></span><b>${esc(la)}</b> ${C.colour === 'shift' ? 'coloured by shift' : 'element colours'} &nbsp; <span class="sw-dot" style="background:${OVL}"></span><b>${esc(lb)}</b>${sideNote(r && r.b, r)}${fit}`;
+      ca.innerHTML = `<span class="sw-dot" style="background:var(--text)"></span><b>${esc(la)}</b> ${byShift() ? 'coloured by shift' : 'element colours'} &nbsp; <span class="sw-dot" style="background:${OVL}"></span><b>${esc(lb)}</b>${sideNote(r && r.b, r)}${fit}`;
       ca.hidden = false; cb.hidden = true;
     }
   }
@@ -868,7 +886,7 @@
     if (tab === 'shift') return out(['Atom', 'Residue', 'Shift / A'], rows.map(r => [r.label, r.res, r.d.toFixed(4)]));
     if (tab === 'cg') return out(['Cg', 'Ring atoms', 'Residue', 'Shift / A', 'Tilt / deg'], rows.map(r => [r.label, r.ring, r.res, r.shift === null ? '' : r.shift.toFixed(4), r.tilt === null ? '' : r.tilt.toFixed(3)]));
     const { metrics } = pairOf(tab), geo = isGeo(tab);
-    const head = [typeOf(tab).head, geo ? 'Residue' : 'Symmetry (frame of ' + la + ')'].concat(...metrics.map(mt => [`${mt.t} ${la}`, `${mt.t} ${lb}`, `Δ ${mt.t}`]), ['Δ/σ', 'Status']);
+    const head = [typeOf(tab).head, geo ? 'Residue' : 'Symmetry (frame of ' + la + ')'].concat(...metrics.map(mt => { const u = mt.u ? ' / ' + mt.u : ''; return [`${mt.t}${u} ${la}`, `${mt.t}${u} ${lb}`, `Δ ${mt.t}${u}`]; }), ['Δ/σ', 'Status']);
     const note = (s, v) => v.calc ? ' (calc)' : s && !s.pass ? (geo ? ' (not bonded)' : ' (fails criteria)') : '';
     return out(head, rows.map(r => [r.label, geo ? r.res : symOf(r.oA, C.a.model)].concat(...r.m.map((x, i) => [
       x.a ? x.a.s + note(r.a, x.a) : '', x.b ? x.b.s + note(r.b, x.b) : '', x.delta === null ? '' : x.delta.toFixed(dDec(metrics[i]) + 1)]),
@@ -911,11 +929,11 @@
   /* ================= session ================= */
   function save() {
     if (!C.on) return null;
-    return { a: idx(C.a), b: idx(C.b), view3d: C.view3d, colour: C.colour, show: C.show, thr: C.thr, plot: C.plot, geoH: C.geoH, geoEls: C.geoEls, geoRes: C.geoRes, sorts: C.sorts, tab: st.tab };
+    return { a: idx(C.a), b: idx(C.b), view3d: C.view3d, shows: C.shows, thr: C.thr, plots: C.plots, geoH: C.geoH, geoEls: C.geoEls, geoRes: C.geoRes, sorts: C.sorts, tab: st.tab };
   }
   function restore(d) {
     if (!d || !st.files[d.a] || !st.files[d.b] || d.a === d.b) return;
-    ['view3d', 'colour', 'show', 'thr', 'plot', 'geoH', 'geoEls', 'geoRes', 'sorts'].forEach(k => { if (d[k] !== undefined) C[k] = d[k]; });
+    ['view3d', 'shows', 'thr', 'plots', 'geoH', 'geoEls', 'geoRes', 'sorts'].forEach(k => { if (d[k] !== undefined) C[k] = d[k]; });
     enter(st.files[d.a], st.files[d.b]);
     if (d.tab && TAB_ORDER.indexOf(d.tab) >= 0) goTab(d.tab);
   }
@@ -924,7 +942,7 @@
   function fileClosing(i) { if (C.on && (st.files[i] === C.a || st.files[i] === C.b)) exit(true); }
 
   window.XtalCompare = {
-    active: () => C.on, toggle: () => (C.on ? exit() : openPicker()), open: openPicker, enter, exit,
+    active: () => C.on, canShift: () => canGeo(), toggle: () => (C.on ? exit() : openPicker()), open: openPicker, enter, exit,
     tabs, renderBar, chipMark, renderPanel, afterFilters, renderTable, renderDetail, move, showAll, clear, tabChanged, afterRebuild, fileClosing,
     exportTabs, exportRows, paper, csv, caption, headRows, figure, canvas, fileBase, figName: id => (typeOf(id) || {}).fig || id,
     save, restore, state: C

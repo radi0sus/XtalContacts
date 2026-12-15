@@ -229,9 +229,10 @@ th.num, td.num { text-align: right; }
 th .arr { color: var(--accent); margin-left: 3px; }
 tbody tr { cursor: pointer; }
 tbody tr:hover { background: var(--accent-soft); }
-tbody tr.sel { background: var(--sel); box-shadow: inset 3px 0 0 var(--sel-bar); }
-tbody tr.cur { box-shadow: inset 3px 0 0 var(--accent); }
-tbody tr.sel.cur { box-shadow: inset 3px 0 0 var(--accent); }
+/* Selection bar on the left: on the first cell, because Safari draws no box-shadow on table rows */
+tbody tr.sel { background: var(--sel); }
+tbody tr.sel > td:first-child { box-shadow: inset 3px 0 0 var(--sel-bar); }
+tbody tr.cur > td:first-child, tbody tr.sel.cur > td:first-child { box-shadow: inset 3px 0 0 var(--accent); }
 td .sym { color: var(--muted); }
 td .code { display: inline-block; min-width: 22px; padding: 0 5px; border-radius: 4px; background: var(--surface-3); font-weight: 600; font-size: 11.5px; text-align: center; margin-right: 5px; }
 td .badge, .badge { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 11px; background: var(--accent-soft); color: var(--accent); }
@@ -480,3 +481,31 @@ td .lt { color: var(--danger); font-weight: 600; }
 .dlg-sm .pk-row select { max-width: 200px; }
 .dlg-sm #pkCheck p { margin: 12px 0 6px; }
 .dlg-sm .dlg-foot { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--border); }
+.cmp-fnote { color: var(--warn); font-weight: 600; }
+.lp-head .lp-sub { font-size: 11.5px; font-weight: 400; }
+
+/* ---------- CIF ↔ LIS check ---------- */
+.lis-note { display: flex; align-items: center; gap: 10px; padding: 6px 14px; background: color-mix(in srgb, var(--accent-soft) 70%, var(--surface)); border-bottom: 1px solid var(--border); font-size: 12.5px; }
+.lis-note[hidden] { display: none; }
+.chip .link { border: 0; background: none; padding: 0 2px; cursor: pointer; font-size: 12px; line-height: 1; border-radius: 4px; }
+.chip .link:hover { background: var(--surface-3); }
+#lisDlg { width: min(1000px, 96vw); height: fit-content; max-height: 90vh; }
+#lisDlg .lc-files { font-size: 12.5px; }
+#lisDlg .lc-body { padding: 12px 18px 16px; overflow: auto; }
+.lc-verdict { margin: 2px 0 4px; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.lc-ver { margin: 0 0 12px; font-size: 12px; }
+.lc-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; flex: none; vertical-align: -1px; }
+.lc-dot.sm { width: 8px; height: 8px; }
+.lc-dot.ok { background: #16a34a; }
+.lc-dot.minor { background: #e0a400; }
+.lc-dot.diff { background: var(--danger); }
+.lc-table { width: 100%; border-collapse: collapse; }
+.lc-table > tbody > tr > td { padding: 7px 8px; border-bottom: 1px solid var(--border); white-space: normal; position: static; }
+.lc-sec.link { cursor: pointer; }
+.lc-sec.link:hover, .lc-sec.on { background: var(--accent-soft); }
+.lc-arr { color: var(--muted); width: 20px; }
+.lc-det > td { background: var(--surface-2); padding: 4px 8px 10px !important; }
+.lc-items { width: 100%; border-collapse: collapse; font-size: 12px; }
+.lc-items th, .lc-items td { padding: 3px 8px; border-bottom: 1px solid var(--border); position: static; background: none; box-shadow: none; cursor: default; white-space: nowrap; }
+.lc-items td:last-child { white-space: normal; }
+.lc-legend { font-size: 11.5px; margin: 12px 0 0; line-height: 1.7; }

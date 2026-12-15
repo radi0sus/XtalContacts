@@ -21,7 +21,9 @@
       bond: { ballstick: 0.11, stick: 0.16 },   // stick radius in Å
       bondColor: 'element',                     // 'element' (split half bonds) | 'uniform'
       bondUniform: '#8a9099',
-      labelPx: 12                               // label font size in screen pixels
+      labelPx: 12,                              // label font size in screen pixels
+      fade: 0.65,                               // depth fade of rear atoms (0 = off, max. 0.9)
+      palette: 'default'                        // element colour scheme: preset key or 'custom'
     };
   }
   /* Default display radius (Å) of an element for a style; cov/vdw from the model's element table */
@@ -93,7 +95,7 @@
       this.w = Math.max(10, r.width); this.h = Math.max(10, r.height);
       this.cv.width = Math.round(this.w * dpr); this.cv.height = Math.round(this.h * dpr);
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      this.draw();
+      this._render();   // at once: resizing clears the canvas
     }
 
     project(p) {
@@ -128,7 +130,7 @@
         this.center = [0, 1, 2].map(i => c0[i] + (center[i] - c0[i]) * k);
         this.scale = s0 + (scale - s0) * k;
         this.pan = [p0[0] + (pan[0] - p0[0]) * k, p0[1] + (pan[1] - p0[1]) * k];
-        this.draw();
+        this._render();   // already inside an animation frame
         if (k < 1) this._anim = requestAnimationFrame(step);
       };
       this._anim = requestAnimationFrame(step);
@@ -173,7 +175,17 @@
       return r * (L.scale[st] || 1) * (a.rScale || 1);   // rScale: thinner drawing (comparison overlay)
     }
 
+    /* Request a redraw: several requests within one screen frame (pointer, wheel, linked view)
+       lead to one drawing. renderImage() and resizing draw at once. */
     draw() {
+      if (this._raf) return;
+      const raf = global.requestAnimationFrame;
+      if (!raf) { this._render(); return; }
+      this._raf = raf(() => { this._raf = 0; this._render(); });
+    }
+    drawNow() { if (this._raf) { global.cancelAnimationFrame(this._raf); this._raf = 0; } this._render(); }
+
+    _render() {
       const ctx = this.ctx;
       if (!ctx || !this.w) return;
       const sc = this.scene, o = this.opts;
@@ -186,8 +198,15 @@
       let zmin = Infinity, zmax = -Infinity;
       P.forEach(p => { if (p[2] < zmin) zmin = p[2]; if (p[2] > zmax) zmax = p[2]; });
       const zr = (zmax - zmin) || 1;
-      const fogOf = z => o.fog ? Math.min(0.65, Math.max(0, (zmax - z) / zr) * 0.65) : 0;
+      const gcache = new Map();   // stick gradients of this frame
+      const k0 = ctx.getTransform ? ctx.getTransform().a : 1;   // pixel ratio (screen) or export scale
+      // depth fade: rear atoms and bonds blend into the background; strength from the Look panel (0 = off)
+      const fade = o.fog === false ? 0 : Math.max(0, Math.min(0.9, +o.look.fade || 0));
+      const fogOf = z => fade ? Math.min(fade, Math.max(0, (zmax - z) / zr) * fade) : 0;
 
+      // Culling: whatever lies completely outside the canvas is not drawn (picking still sees it)
+      const W = this.w, H = this.h;
+      const outBox = (x0, y0, x1, y1) => x1 < 0 || y1 < 0 || x0 > W || y0 > H;
       const items = [];
       // Cell
       for (const l of sc.lines) items.push({ z: -1e9, k: 'line', l });
@@ -196,6 +215,7 @@
         const pp = r.pts.map(p => this.project(p));
         // Sort the face behind its rearmost ring atom (minus the bond inset), so ring atoms and
         // ring bonds are always drawn on top of it, whatever the viewing angle.
+        if (outBox(Math.min(...pp.map(p => p[0])), Math.min(...pp.map(p => p[1])), Math.max(...pp.map(p => p[0])), Math.max(...pp.map(p => p[1])))) continue;
         items.push({ z: Math.min(...pp.map(p => p[2])) - 0.5, k: 'ring', pp, r });
       }
       // Bonds (half sticks)
@@ -208,8 +228,11 @@
           const R = this.atomRadius(at) * (at.hl ? 1.15 : 1), b = bw * (at.rScale || 1);
           return b > 0 && R > b + 0.01 ? Math.sqrt(R * R - b * b) : 0;
         };
+        const bpx = Math.max(2, bw * this.scale) + 2;   // stick radius on screen (+ outline)
         for (const b of sc.bonds) {
           const A = sc.atoms[b.a], B = sc.atoms[b.b];
+          const PA = P[b.a], PB = P[b.b];
+          if (outBox(Math.min(PA[0], PB[0]) - bpx, Math.min(PA[1], PB[1]) - bpx, Math.max(PA[0], PB[0]) + bpx, Math.max(PA[1], PB[1]) + bpx)) continue;
           const v = [B.p[0] - A.p[0], B.p[1] - A.p[1], B.p[2] - A.p[2]];
           const len = Math.hypot(v[0], v[1], v[2]) || 1;
           const u = [v[0] / len, v[1] / len, v[2] / len];
@@ -227,7 +250,13 @@
           }
         }
       }
-      sc.atoms.forEach((a, i) => items.push({ z: P[i][2], k: 'atom', p: P[i], a, i }));
+      // wireframe: lone atoms (no bond) are drawn as small squares
+      const bonded = o.style === 'wire' ? new Set(sc.bonds.flatMap(b => [b.a, b.b])) : null;
+      sc.atoms.forEach((a, i) => {
+        const p = P[i], m = this.atomRadius(a) * this.scale * 1.15 + 8;   // incl. highlight ring
+        if (outBox(p[0] - m, p[1] - m, p[0] + m, p[1] + m)) return;
+        items.push({ z: p[2], k: 'atom', p, a, i });
+      });
       for (const m of sc.markers) { const p = this.project(m.p); items.push({ z: p[2] + 0.05, k: 'marker', p, m }); }
       items.sort((x, y) => x.z - y.z);
 
@@ -265,26 +294,34 @@
               // extend slightly past the bond midpoint so the two halves meet without a seam
               const ext = alpha < 1 ? 0 : 0.6;
               const ax = it.p1[0], ay = it.p1[1], bx = it.p2[0] + ux * ext, by = it.p2[1] + uy * ext;
-              const g = ctx.createLinearGradient(ax + nx * r, ay + ny * r, ax - nx * r, ay - ny * r);
-              g.addColorStop(0, rgb(shade(c, 0.05), alpha));
-              g.addColorStop(0.3, rgb(shade(c, 0.5), alpha));
-              g.addColorStop(0.6, rgb(c, alpha));
-              g.addColorStop(1, rgb(shade(c, -0.5), alpha));
+              // shading across the stick: one gradient per colour and radius, used in the local
+              // frame of the bond (x along the bond, y along n)
+              const ci = [c[0] | 0, c[1] | 0, c[2] | 0], gk = ci[0] + ',' + ci[1] + ',' + ci[2] + '|' + r;
+              let g = gcache.get(gk);
+              if (!g) {
+                g = ctx.createLinearGradient(0, r, 0, -r);
+                g.addColorStop(0, rgb(shade(ci, 0.05), alpha));
+                g.addColorStop(0.3, rgb(shade(ci, 0.5), alpha));
+                g.addColorStop(0.6, rgb(ci, alpha));
+                g.addColorStop(1, rgb(shade(ci, -0.5), alpha));
+                gcache.set(gk, g);
+              }
               // Where the cylinder meets the sphere the junction is a circle, seen as an ellipse:
               // semi-axis r across the bond, r*|u_z| along it (u_z = view-depth component of the bond).
               const L3 = Math.hypot(dx / this.scale, dy / this.scale, it.p2[2] - it.p1[2]) || 1;
               const uz = Math.abs((it.p2[2] - it.p1[2]) / L3);
               const er = Math.max(0.01, r * uz);
               const ang = Math.atan2(uy, ux);
-              // elliptical end + cylinder body, same shading gradient
+              // elliptical end + cylinder body as one opaque path, same shading gradient
+              const Lb = L + ext;
+              ctx.setTransform(k0 * ux, k0 * uy, k0 * nx, k0 * ny, k0 * ax, k0 * ay);
               ctx.fillStyle = g;
               ctx.beginPath();
-              ctx.ellipse(ax, ay, er, r, ang, 0, Math.PI * 2);
+              ctx.ellipse(0, 0, er, r, 0, 0, Math.PI * 2);
+              // same winding as the ellipse, so the overlap stays filled (non-zero rule)
+              ctx.moveTo(0, -r); ctx.lineTo(Lb, -r); ctx.lineTo(Lb, r); ctx.lineTo(0, r); ctx.closePath();
               ctx.fill();
-              ctx.beginPath();
-              ctx.moveTo(ax + nx * r, ay + ny * r); ctx.lineTo(bx + nx * r, by + ny * r);
-              ctx.lineTo(bx - nx * r, by - ny * r); ctx.lineTo(ax - nx * r, ay - ny * r);
-              ctx.closePath(); ctx.fill();
+              ctx.setTransform(k0, 0, 0, k0, 0, 0);
               // contact shadow: darken the bond close to the sphere (ambient occlusion)
               if (it.inset) {
                 const aoLen = Math.min(L, r * 2.2);
@@ -321,7 +358,7 @@
           c = mix(c, bg, a.ghost ? Math.max(o.ghostFade === undefined ? 0.42 : o.ghostFade, fogOf(it.z)) : fogOf(it.z));
           const alpha = 1;
           if (rr <= 0.5) {
-            if (o.style === 'wire' && !sc.bonds.some(b => b.a === it.i || b.b === it.i)) {
+            if (o.style === 'wire' && !bonded.has(it.i)) {
               ctx.fillStyle = rgb(c, alpha); ctx.fillRect(it.p[0] - 2, it.p[1] - 2, 4, 4);
             }
           } else {
@@ -417,7 +454,7 @@
       if (this.linked && !this._sync && !this._off) {
         const v = this.linked;
         v._sync = true;
-        try { v.R = this.R; v.center = this.center.slice(); v.scale = this.scale; v.pan = this.pan.slice(); v.draw(); }
+        try { v.R = this.R; v.center = this.center.slice(); v.scale = this.scale; v.pan = this.pan.slice(); v.drawNow(); }   // same frame
         finally { v._sync = false; }
       }
     }
@@ -471,7 +508,7 @@
       this.ctx.setTransform(k, 0, 0, k, 0, 0);
       this.opts.transparent = !!opt.transparent;
       this.opts.legend = opt.legend !== false;
-      try { this.draw(); } finally {
+      try { this._render(); } finally {
         this.ctx = keep.ctx; this._P = keep.P; this.opts.transparent = keep.tr; this.opts.legend = keep.lg; this._off = false;
       }
       return off;
@@ -553,6 +590,13 @@
     if (L.bondColor === 'uniform' || L.bondColor === 'element') out.bondColor = L.bondColor;
     if (hex(L.bondUniform)) out.bondUniform = L.bondUniform.toLowerCase();
     if (num(L.labelPx, 6, 48)) out.labelPx = L.labelPx;
+    if (num(L.fade, 0, 0.9)) out.fade = L.fade;
+    // colour scheme of the elements: a preset, or 'custom' (own colours, kept in .custom while a preset is shown)
+    out.palette = ['default', 'jmol', 'gray', 'custom'].indexOf(L.palette) >= 0 ? L.palette : (Object.keys(out.colors).length ? 'custom' : 'default');
+    if (L.custom && typeof L.custom === 'object') {
+      out.custom = {};
+      Object.keys(L.custom).forEach(e => { if (hex(L.custom[e])) out.custom[e] = L.custom[e].toLowerCase(); });
+    }
     return out;
   };
   MolViewer.defaultLook = defaultLook;
