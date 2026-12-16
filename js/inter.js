@@ -410,7 +410,10 @@
     shortContacts(model);
     hydrogenBonds(model);
     donorAcceptorList(model);
-    const hbKey = r => r.D + '|' + r.H + '|' + r.A + '|' + (r.aru || '');
+    // compare the symmetry operation only: PLATON's table writes e.g. "1555.03" (operation + residue of A),
+    // the D–H···A list leaves the identity empty
+    const opKeyOf = aru => { const o = String(aru || '').split('.')[0]; return o === '1555' ? '' : o; };
+    const hbKey = r => r.D + '|' + r.H + '|' + r.A + '|' + opKeyOf(r.aru);
     const inHb = new Set(model.hbonds.map(hbKey));
     model.dha.forEach(r => { r.inPlaton = inHb.has(hbKey(r)); });
     model.pipiCriteria = 'Analysis of Short Ring-Interactions with Cg-Cg Distances < 6.0 Ang., Alpha < 20.000 Deg. and Beta < 60.0 Deg.';
